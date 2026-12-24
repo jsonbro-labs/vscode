@@ -1,19 +1,23 @@
+<!-- BEFORE RELEASE: pin this banner to the commit that adds it, as
+     https://raw.githubusercontent.com/LucianCrainic/JSONBro/<commit>/images/banner.png
+     The Marketplace will not resolve the relative path used here.
+     Its source is images/banner.svg. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/LucianCrainic/JSONBro/44df4b2f9f9edee7f01935ce95d0063d9325ae92/images/banner.png" alt="JSONBro — JSON diffs, formatting, validation and visuals for VS Code" width="100%">
+  <img src="images/banner.png" alt="JSONBro for Visual Studio Code. Format it. Picture it. Compare it. A broken line of JSON, repaired, formatted and drawn as a graph." width="100%">
 </p>
 
 <h1 align="center">JSONBro for Visual Studio Code</h1>
 
 <p align="center">
   <strong>Format it. Picture it. Compare it.</strong><br>
-  A fast, focused workbench for JSON—without leaving your editor.
+  A workbench for JSON, inside your editor.
 </p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=LucianDCrainic.jsonbro"><img src="https://vsmarketplacebadges.dev/version-short/LucianDCrainic.jsonbro.png?style=for-the-badge&amp;color=00BFEA&amp;labelColor=0A192F" alt="Visual Studio Marketplace version"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=LucianDCrainic.jsonbro"><img src="https://vsmarketplacebadges.dev/version-short/LucianDCrainic.jsonbro.png?style=for-the-badge&amp;color=1667F2&amp;labelColor=0A192F" alt="Visual Studio Marketplace version"></a>
   <a href="https://github.com/LucianCrainic/JSONBro/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/LucianCrainic/JSONBro/release.yml?style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=Release&amp;labelColor=0A192F" alt="Release pipeline status"></a>
-  <a href="https://marketplace.visualstudio.com/items?itemName=LucianDCrainic.jsonbro"><img src="https://vsmarketplacebadges.dev/installs-short/LucianDCrainic.jsonbro.png?style=for-the-badge&amp;color=00BFEA&amp;labelColor=0A192F" alt="Visual Studio Marketplace installs"></a>
-  <img src="https://img.shields.io/badge/VS%20Code-%E2%89%A51.81-007ACC?style=for-the-badge&amp;logo=visualstudiocode&amp;logoColor=white&amp;labelColor=0A192F" alt="Requires Visual Studio Code 1.81 or newer">
+  <a href="https://marketplace.visualstudio.com/items?itemName=LucianDCrainic.jsonbro"><img src="https://vsmarketplacebadges.dev/installs-short/LucianDCrainic.jsonbro.png?style=for-the-badge&amp;color=1667F2&amp;labelColor=0A192F" alt="Visual Studio Marketplace installs"></a>
+  <img src="https://img.shields.io/badge/VS%20Code-%E2%89%A51.81-1667F2?style=for-the-badge&amp;logo=visualstudiocode&amp;logoColor=white&amp;labelColor=0A192F" alt="Requires Visual Studio Code 1.81 or newer">
 </p>
 
 <p align="center">
