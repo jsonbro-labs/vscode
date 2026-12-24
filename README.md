@@ -2,7 +2,7 @@
      banner has to be committed first, and then this pointed at that commit.
      Its source is images/banner.svg. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/03ba9953115ef96c6d26a7a3c27caebfe17737c8/images/banner.png" alt="JSONBro for Visual Studio Code. Format it. Picture it. Compare it. A broken line of JSON, repaired, formatted and drawn as a graph." width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/vscode/03ba9953115ef96c6d26a7a3c27caebfe17737c8/images/banner.png" alt="JSONBro for Visual Studio Code. Format it. Picture it. Compare it. A broken line of JSON, repaired, formatted and drawn as a graph." width="100%">
 </p>
 
 <h1 align="center">JSONBro for Visual Studio Code</h1>
@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=LucianDCrainic.jsonbro"><img src="https://vsmarketplacebadges.dev/version-short/LucianDCrainic.jsonbro.png?style=for-the-badge&amp;color=1667F2&amp;labelColor=0A192F" alt="Visual Studio Marketplace version"></a>
-  <a href="https://github.com/LucianCrainic/JSONBro/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/LucianCrainic/JSONBro/release.yml?style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=Release&amp;labelColor=0A192F" alt="Release pipeline status"></a>
+  <a href="https://github.com/jsonbro-labs/vscode/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/jsonbro-labs/vscode/release.yml?style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=Release&amp;labelColor=0A192F" alt="Release pipeline status"></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=LucianDCrainic.jsonbro"><img src="https://vsmarketplacebadges.dev/installs-short/LucianDCrainic.jsonbro.png?style=for-the-badge&amp;color=1667F2&amp;labelColor=0A192F" alt="Visual Studio Marketplace installs"></a>
   <img src="https://img.shields.io/badge/VS%20Code-%E2%89%A51.81-1667F2?style=for-the-badge&amp;logo=visualstudiocode&amp;logoColor=white&amp;labelColor=0A192F" alt="Requires Visual Studio Code 1.81 or newer">
 </p>
@@ -25,7 +25,7 @@
   <!-- Served from whichever release is marked latest. The version-less name is
        attached by .github/workflows/release.yml, so this resolves from the
        first release published after that landed. -->
-  <a href="https://github.com/LucianCrainic/JSONBro/releases/latest/download/jsonbro-latest.vsix"><strong>Download the latest VSIX →</strong></a>
+  <a href="https://github.com/jsonbro-labs/vscode/releases/latest/download/jsonbro-latest.vsix"><strong>Download the latest VSIX →</strong></a>
 </p>
 
 ---
@@ -52,7 +52,7 @@ JSONBro **repairs it, shows you what it repaired, and gets out of the way.**
      shot means committing it and repointing the pin at the new commit.
      A recording belongs here eventually — paste, ⌘⏎, click a repair, ⌘F. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/format.png" alt="Formatting a broken JSON document and reviewing the repairs" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/vscode/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/format.png" alt="Formatting a broken JSON document and reviewing the repairs" width="100%">
 </p>
 
 Paste on the left, read on the right. Folding, line numbers, and a find bar that can search **keys only**, **values only**, or both. Anything that had to be repaired is listed above the output—click a repair to jump to the line it came from.
@@ -65,12 +65,12 @@ The same document drawn instead of written—as an indented **tree** or as a **g
      keys and values in either shot stop being readable. A recording is what
      shows the switch between them, the drag and the zoom, and copying a path. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/visual.png" alt="A document drawn as a collapsible tree, beside its formatted source" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/vscode/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/visual.png" alt="A document drawn as a collapsible tree, beside its formatted source" width="100%">
   <br><sub><em>Tree, beside the source it was built from</em></sub>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/graph.png" alt="The same document drawn as a graph of boxes and links, with the pane maximised" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/vscode/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/graph.png" alt="The same document drawn as a graph of boxes and links, with the pane maximised" width="100%">
   <br><sub><em>The same document as a graph, with the pane maximised</em></sub>
 </p>
 
@@ -79,7 +79,7 @@ The same document drawn instead of written—as an indented **tree** or as a **g
 <!-- A recording would add what a still cannot: clicking a change to light it
      up in both panes, applying one, then saving the result. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/diff.png" alt="Comparing two JSON documents, with every change listed by path" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/vscode/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/diff.png" alt="Comparing two JSON documents, with every change listed by path" width="100%">
 </p>
 
 A real structural comparison, not a line diff: reordered keys are not changes, and array elements are matched by content rather than by position. Click any change to see exactly where it lives **in both panes**. Apply the ones you want to the original, then save the result.
@@ -91,7 +91,7 @@ A real structural comparison, not a line diff: reordered keys are not changes, a
 <!-- Still shows the four sections; re-opening a history entry, pinning one and
      deleting several at once are all movement, and want a recording. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/sidebar.png" alt="The JSONBro sidebar: quick actions, recent files and both histories" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/vscode/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/sidebar.png" alt="The JSONBro sidebar: quick actions, recent files and both histories" width="100%">
 </p>
 
 - **Right-click any `.json`, `.jsonl`, `.ndjson` or `.txt`** in the Explorer to open it, or send it to either side of a diff. Select two and compare them in one step.
@@ -110,7 +110,7 @@ ext install LucianDCrainic.jsonbro
 
 ### From a VSIX
 
-Every release also carries a `.vsix`, for installing without the Marketplace—on a machine that cannot reach it, or to pin a version. Take [the latest one](https://github.com/LucianCrainic/JSONBro/releases/latest/download/jsonbro-latest.vsix), or a particular version from the [releases page](https://github.com/LucianCrainic/JSONBro/releases). Each release ships a `.sha256` beside the package, so:
+Every release also carries a `.vsix`, for installing without the Marketplace—on a machine that cannot reach it, or to pin a version. Take [the latest one](https://github.com/jsonbro-labs/vscode/releases/latest/download/jsonbro-latest.vsix), or a particular version from the [releases page](https://github.com/jsonbro-labs/vscode/releases). Each release ships a `.sha256` beside the package, so:
 
 ```
 sha256sum -c jsonbro-latest.vsix.sha256
@@ -173,13 +173,13 @@ To build the extension yourself you need Node.js and Rust with the `wasm32-unkno
 
 - **Requires VS Code 1.81 or newer.** No other dependencies, and nothing leaves your machine.
 - **Comparing is bounded.** Documents of more than 100 MB can be *displayed*, as far as 4 GB of memory goes, but comparing needs both sides in memory at once, which is what `jsonbro.diff.maxDocumentSize` guards.
-- Found a bug or want something? [Open an issue](https://github.com/LucianCrainic/JSONBro/issues)—it's the fastest way to get it on the list.
+- Found a bug or want something? [Open an issue](https://github.com/jsonbro-labs/vscode/issues)—it's the fastest way to get it on the list.
 
 <br>
 
 <p align="center">
-  <a href="https://github.com/LucianCrainic/JSONBro">Source</a> ·
-  <a href="https://github.com/LucianCrainic/JSONBro/releases">Releases</a> ·
-  <a href="https://github.com/LucianCrainic/JSONBro/issues">Issues</a> ·
-  <a href="https://github.com/LucianCrainic/JSONBro/blob/main/LICENSE">MIT</a>
+  <a href="https://github.com/jsonbro-labs/vscode">Source</a> ·
+  <a href="https://github.com/jsonbro-labs/vscode/releases">Releases</a> ·
+  <a href="https://github.com/jsonbro-labs/vscode/issues">Issues</a> ·
+  <a href="https://github.com/jsonbro-labs/vscode/blob/main/LICENSE">MIT</a>
 </p>

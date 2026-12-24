@@ -7,7 +7,7 @@
   "publisher": "LucianDCrainic",
   "repository": {
     "type": "git",
-    "url": "https://github.com/LucianCrainic/JSONBro.git"
+    "url": "https://github.com/jsonbro-labs/vscode.git"
   },
   "icon": "images/icon.png",
   "engines": {
