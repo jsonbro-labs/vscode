@@ -2,11 +2,8 @@
  * The Diff view: original/modified inputs and the list of changes between them.
  */
 import { JSONDiff } from '../diff';
-import type { DiffResult } from '../diff';
-import { PrettySink } from '../engine/pretty-sink';
-import { lineForPath, NOT_FOUND } from '../engine/path-index';
-import { parseInto } from '../engine/recovering-parser';
-import { JSONParser } from '../json-parser';
+import { Comparison, type DiffResult } from '../engine/comparison';
+import { formatText, NOT_FOUND, type PrettyDocument } from '../engine/pretty-document';
 import { JSONFormatter } from '../formatter';
 import { DocumentPane } from '../ui/document-pane';
 import { byId, delegate, escapeHtml, on, qs, qsa } from '../ui/dom';
@@ -30,17 +27,15 @@ export class DiffView {
     private readonly messenger: Messenger;
     private readonly teardown: Array<() => void> = [];
 
-    private leftJson: unknown = null;
     /**
-     * The left document as it was when the comparison ran.
+     * The two documents as they were when they were compared.
      *
-     * Changes are always applied to this rather than to the running result:
-     * every path in `diffs` is expressed in its coordinates, so re-deriving
-     * the document from the set of applied changes keeps them meaningful no
-     * matter what order the user resolves rows in.
+     * Changes are always applied to the original in here rather than to the
+     * running result: every path in `diffs` is expressed in its coordinates, so
+     * re-deriving the document from the set of applied changes keeps them
+     * meaningful no matter what order the user resolves rows in.
      */
-    private originalLeft: unknown = null;
-    private rightJson: unknown = null;
+    private comparison: Comparison | null = null;
     private diffs: DiffResult[] = [];
     private states = new Map<string, DiffState>();
     private strict = false;
@@ -228,7 +223,10 @@ export class DiffView {
         if (side === 'left') {
             this.markUnsaved(false);
         }
-        this.formatSide(side);
+        if (!this.formatSide(side)) {
+            // Its new text is in the box; the old rendering of it must go.
+            this.markSideStale(side);
+        }
 
         const title = byId(`${side}-json-panel`)?.querySelector('.pane__title');
         if (title) {
@@ -252,11 +250,29 @@ export class DiffView {
             return false;
         }
 
-        const { value, diagnostics } = parseInto(raw, new PrettySink({ indent: this.indentSize }));
-        this.ensurePane(side).setDocument(value);
+        try {
+            const { doc, diagnostics } = formatText(raw, this.indentSize);
+            this.showSide(side, doc, diagnostics.length);
+            return true;
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Could not format it';
+            this.publishStatus({ left: [{ text: message, icon: Icons.error, tone: 'error' }] });
+            return false;
+        }
+    }
+
+    /** Shows a formatted document in one pane, which owns it from here on. */
+    private showSide(side: Side, doc: PrettyDocument, repairs: number): void {
+        this.setPaneDocument(side, doc);
         this.setSideView(side, 'view');
-        this.describeSide(side, diagnostics.length);
-        return true;
+        this.describeSide(side, repairs);
+    }
+
+    private setPaneDocument(side: Side, doc: PrettyDocument | null): void {
+        const pane = doc ? this.ensurePane(side) : this.panes.get(side);
+        const previous = pane?.document;
+        pane?.setDocument(doc);
+        previous?.release();
     }
 
     /** Swaps one pane between the editable text and the rendered view. */
@@ -299,7 +315,7 @@ export class DiffView {
         if (byId(`${side}-json-panel`)?.dataset.view === 'view') {
             this.setSideView(side, 'edit');
         }
-        this.panes.get(side)?.setDocument(null);
+        this.setPaneDocument(side, null);
         this.describeSide(side, 0);
 
         // A list of changes between two documents stops being true the moment
@@ -384,11 +400,6 @@ export class DiffView {
         if (element) {
             element.value = '';
         }
-        if (side === 'left') {
-            this.leftJson = null;
-        } else {
-            this.rightJson = null;
-        }
         this.markSideStale(side);
         if (side === 'left') {
             this.markUnsaved(false);
@@ -441,39 +452,44 @@ export class DiffView {
         }
 
         try {
-            const leftParse = JSONParser.parseWithStatus(leftRaw);
-            const rightParse = JSONParser.parseWithStatus(rightRaw);
-            const left = leftParse.parsed;
-            const right = rightParse.parsed;
+            const comparison = new Comparison(leftRaw, rightRaw, {
+                strict: this.strict,
+                alignBudget: this.alignBudget,
+                indent: this.indentSize
+            });
+            const { left, right } = comparison;
+            let leftText: string;
+            let rightText: string;
+            try {
+                leftText = left.doc.toString();
+                rightText = right.doc.toString();
+            } catch (error) {
+                // Nothing shows them yet, so nothing else would release them.
+                left.doc.release();
+                right.doc.release();
+                comparison.release();
+                throw error;
+            }
+            this.comparison?.release();
+            this.comparison = comparison;
 
             // Both sides are repaired before comparing, so say so -- otherwise
             // a change could be an artefact of a repair rather than a real
             // difference, with nothing on screen to suggest it.
-            this.repairs = leftParse.diagnostics.length + rightParse.diagnostics.length;
+            this.repairs = left.diagnostics.length + right.diagnostics.length;
 
             this.states.clear();
             this.setFilter('all');
-            this.leftJson = left;
-            this.originalLeft = left;
-            this.rightJson = right;
-            this.diffs = JSONDiff.compareJson(left, right, [], this.strict, {
-                alignBudget: this.alignBudget
-            });
+            this.diffs = comparison.changes;
 
             // Comparing formats both sides and shows the rendered view of
             // them, so the documents being compared are legible rather than
-            // whatever single line they were pasted as. The indent follows
-            // the setting; it used to be hard-coded to two spaces here while
-            // the format view honoured the preference.
-            leftEl.value = JSON.stringify(left, null, this.indentSize);
-            rightEl.value = JSON.stringify(right, null, this.indentSize);
-            this.formatSide('left');
-            this.formatSide('right');
-            this.describeSide('left', leftParse.diagnostics.length);
-            this.describeSide('right', rightParse.diagnostics.length);
+            // whatever single line they were pasted as.
+            leftEl.value = leftText;
+            rightEl.value = rightText;
+            this.showSide('left', left.doc, left.diagnostics.length);
+            this.showSide('right', right.doc, right.diagnostics.length);
 
-            // Renders the comparison already in hand; it used to be computed a
-            // second time here, doubling the cost on large documents.
             output.innerHTML = JSONDiff.renderDiffs(this.diffs);
 
             this.setBulkActionsVisible(this.diffs.length > 0);
@@ -487,11 +503,11 @@ export class DiffView {
                 });
             }
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown parsing error';
-            output.innerHTML = renderNotice(Icons.error, `Could not parse JSON. ${message}`, 'diff-error');
+            const message = error instanceof Error ? error.message : 'Unknown error';
+            output.innerHTML = renderNotice(Icons.error, `Could not compare these documents. ${message}`, 'diff-error');
             this.setBulkActionsVisible(false);
             this.publishStatus({
-                left: [{ text: 'Invalid JSON', icon: Icons.error, tone: 'error', title: message }]
+                left: [{ text: 'Could not compare', icon: Icons.error, tone: 'error', title: message }]
             });
         }
     }
@@ -620,6 +636,8 @@ export class DiffView {
         if (meta) {
             meta.textContent = '';
         }
+        this.comparison?.release();
+        this.comparison = null;
         this.diffs = [];
         this.states.clear();
         this.setBulkActionsVisible(false);
@@ -702,7 +720,7 @@ export class DiffView {
         }
 
         for (let depth = path.length; depth >= 0; depth--) {
-            const line = lineForPath(doc, path.slice(0, depth));
+            const line = doc.lineForPath(path.slice(0, depth));
             if (line !== NOT_FOUND) {
                 pane.selectLine(line);
                 return;
@@ -805,12 +823,11 @@ export class DiffView {
     }
 
     private applyAll(): void {
-        if (this.originalLeft === null || this.diffs.length === 0) {
+        if (!this.comparison || this.diffs.length === 0) {
             return;
         }
         try {
-            this.leftJson = JSONDiff.applyDiffs(this.originalLeft, this.diffs);
-            this.writeLeftJson();
+            this.writeLeft(this.comparison, [...this.diffs.keys()]);
             // After comparing, since that regenerates the list from the
             // rewritten original and would otherwise lower the badge.
             this.compare();
@@ -844,19 +861,16 @@ export class DiffView {
      * array positions stay valid however many rows have been resolved.
      */
     private rebuildLeft(): void {
-        if (this.originalLeft === null) {
+        if (!this.comparison) {
             return;
         }
 
-        const applied = this.diffs.filter(
-            (_, index) => this.states.get(`diff-${index}`) === 'applied'
+        const applied = [...this.diffs.keys()].filter(
+            index => this.states.get(`diff-${index}`) === 'applied'
         );
 
         try {
-            this.leftJson = applied.length > 0
-                ? JSONDiff.applyDiffs(this.originalLeft, applied)
-                : this.originalLeft;
-            this.writeLeftJson();
+            this.writeLeft(this.comparison, applied);
             this.markUnsaved(applied.length > 0);
         } catch (error) {
             console.error('Error applying diffs:', error);
@@ -876,10 +890,11 @@ export class DiffView {
         }
     }
 
-    private writeLeftJson(): void {
+    /** Puts the original with these changes applied into its box. */
+    private writeLeft(comparison: Comparison, applied: number[]): void {
         const leftEl = byId<HTMLTextAreaElement>('left-json');
         if (leftEl) {
-            leftEl.value = JSON.stringify(this.leftJson, null, 2);
+            leftEl.value = comparison.apply(applied, this.indentSize);
         }
     }
 

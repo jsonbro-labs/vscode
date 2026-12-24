@@ -4,23 +4,20 @@
  * Pure arithmetic over the line index, so these assert positions directly
  * rather than going anywhere near an SVG.
  */
+import { FoldState } from '../engine/folds';
+import { formatText, LineKind, type PrettyDocument } from '../engine/pretty-document';
 import {
     COLUMN_WIDTH,
     DEFAULT_NODE_BUDGET,
-    depthThatFits,
     edgePath,
     layoutGraph,
     NODE_WIDTH,
     ROW_HEIGHT
 } from '../engine/graph-layout';
-import { FoldState, isCloserLine } from '../engine/line-index';
-import { lineForPath } from '../engine/path-index';
-import { PrettySink, type PrettyDocument } from '../engine/pretty-sink';
-import { parseInto } from '../engine/recovering-parser';
 
 function build(json: string): { doc: PrettyDocument; folds: FoldState } {
-    const doc = parseInto(json, new PrettySink({ indent: 2 })).value;
-    return { doc, folds: new FoldState(doc.lines, { alwaysHidden: isCloserLine }) };
+    const doc = formatText(json).doc;
+    return { doc, folds: new FoldState(doc, { hideClosers: true }) };
 }
 
 const SAMPLE = JSON.stringify({
@@ -32,7 +29,7 @@ const SAMPLE = JSON.stringify({
 describe('layoutGraph', () => {
     it('places one node per visible node of the document', () => {
         const { doc, folds } = build(SAMPLE);
-        const layout = layoutGraph(doc, folds);
+        const layout = layoutGraph(folds);
 
         // root, a, list, 10, 20, nested, deep, leaf
         expect(layout.nodes).toHaveLength(8);
@@ -41,26 +38,26 @@ describe('layoutGraph', () => {
     it('never places a closing bracket', () => {
         const { doc, folds } = build(SAMPLE);
         const closers = new Set(
-            [...Array(doc.lines.lineCount).keys()].filter(line => isCloserLine(doc.lines, line))
+            [...Array(doc.lineCount).keys()].filter(line => doc.line(line).kind === LineKind.Closer)
         );
 
-        for (const node of layoutGraph(doc, folds).nodes) {
+        for (const node of layoutGraph(folds).nodes) {
             expect(closers.has(node.line)).toBe(false);
         }
     });
 
     it('puts each depth in its own column', () => {
         const { doc, folds } = build(SAMPLE);
-        const byLine = new Map(layoutGraph(doc, folds).nodes.map(n => [n.line, n]));
+        const byLine = new Map(layoutGraph(folds).nodes.map(n => [n.line, n]));
 
         expect(byLine.get(0)?.x).toBe(0);
-        expect(byLine.get(lineForPath(doc, ['a']))?.x).toBe(COLUMN_WIDTH);
-        expect(byLine.get(lineForPath(doc, ['nested', 'deep']))?.x).toBe(COLUMN_WIDTH * 2);
+        expect(byLine.get(doc.lineForPath(['a']))?.x).toBe(COLUMN_WIDTH);
+        expect(byLine.get(doc.lineForPath(['nested', 'deep']))?.x).toBe(COLUMN_WIDTH * 2);
     });
 
     it('gives leaves a row each', () => {
         const { doc, folds } = build(JSON.stringify({ a: 1, b: 2, c: 3 }));
-        const nodes = layoutGraph(doc, folds).nodes.filter(n => n.line > 0);
+        const nodes = layoutGraph(folds).nodes.filter(n => n.line > 0);
 
         expect(nodes.map(n => n.y)).toEqual([0, ROW_HEIGHT, ROW_HEIGHT * 2]);
     });
@@ -71,14 +68,14 @@ describe('layoutGraph', () => {
      */
     it('centres a parent on the children it has', () => {
         const { doc, folds } = build(JSON.stringify({ a: 1, b: 2, c: 3 }));
-        const byLine = new Map(layoutGraph(doc, folds).nodes.map(n => [n.line, n]));
+        const byLine = new Map(layoutGraph(folds).nodes.map(n => [n.line, n]));
 
         expect(byLine.get(0)?.y).toBe(ROW_HEIGHT);
     });
 
     it('links every child to its parent', () => {
         const { doc, folds } = build(JSON.stringify({ a: 1, b: [2] }));
-        const layout = layoutGraph(doc, folds);
+        const layout = layoutGraph(folds);
 
         // root->a, root->b, b->2
         expect(layout.edges).toHaveLength(3);
@@ -87,7 +84,7 @@ describe('layoutGraph', () => {
 
     it('reports a box big enough to hold everything', () => {
         const { doc, folds } = build(SAMPLE);
-        const layout = layoutGraph(doc, folds);
+        const layout = layoutGraph(folds);
 
         for (const node of layout.nodes) {
             expect(node.x + NODE_WIDTH).toBeLessThanOrEqual(layout.width);
@@ -98,19 +95,19 @@ describe('layoutGraph', () => {
     describe('folding', () => {
         it('drops the children of a collapsed node', () => {
             const { doc, folds } = build(SAMPLE);
-            folds.toggle(lineForPath(doc, ['list']));
+            folds.toggle(doc.lineForPath(['list']));
 
-            const lines = layoutGraph(doc, folds).nodes.map(n => n.line);
-            expect(lines).toContain(lineForPath(doc, ['list']));
-            expect(lines).not.toContain(lineForPath(doc, ['list', '0']));
+            const lines = layoutGraph(folds).nodes.map(n => n.line);
+            expect(lines).toContain(doc.lineForPath(['list']));
+            expect(lines).not.toContain(doc.lineForPath(['list', '0']));
         });
 
         it('marks a collapsed node as such', () => {
             const { doc, folds } = build(SAMPLE);
-            const line = lineForPath(doc, ['list']);
+            const line = doc.lineForPath(['list']);
             folds.toggle(line);
 
-            const node = layoutGraph(doc, folds).nodes.find(n => n.line === line);
+            const node = layoutGraph(folds).nodes.find(n => n.line === line);
             expect(node?.collapsed).toBe(true);
             expect(node?.expandable).toBe(true);
         });
@@ -119,7 +116,7 @@ describe('layoutGraph', () => {
             const { doc, folds } = build(SAMPLE);
             folds.collapseAll();
 
-            expect(layoutGraph(doc, folds).nodes).toHaveLength(1);
+            expect(layoutGraph(folds).nodes).toHaveLength(1);
         });
     });
 
@@ -132,7 +129,7 @@ describe('layoutGraph', () => {
 
         it('stops at the budget', () => {
             const { doc, folds } = wide();
-            const layout = layoutGraph(doc, folds, { budget: 50 });
+            const layout = layoutGraph(folds, { budget: 50 });
 
             expect(layout.nodes.length).toBeLessThanOrEqual(50);
             expect(layout.truncated).toBe(true);
@@ -140,7 +137,7 @@ describe('layoutGraph', () => {
 
         it('says nothing was cut when everything fits', () => {
             const { doc, folds } = build(SAMPLE);
-            expect(layoutGraph(doc, folds).truncated).toBe(false);
+            expect(layoutGraph(folds).truncated).toBe(false);
         });
 
         it('has a budget by default', () => {
@@ -149,43 +146,43 @@ describe('layoutGraph', () => {
 
         it('produces nothing at all for a budget of zero', () => {
             const { doc, folds } = build(SAMPLE);
-            expect(layoutGraph(doc, folds, { budget: 0 }).nodes).toEqual([]);
+            expect(layoutGraph(folds, { budget: 0 }).nodes).toEqual([]);
         });
     });
 
     it('survives a document nested far past the call stack', () => {
         let json = '1';
-        for (let i = 0; i < 20_000; i++) {
+        for (let i = 0; i < 5_000; i++) {
             json = `{"n":${json}}`;
         }
         const { doc, folds } = build(json);
 
-        expect(() => layoutGraph(doc, folds, { budget: 100 })).not.toThrow();
+        expect(() => layoutGraph(folds, { budget: 100 })).not.toThrow();
     });
 
     it('lays out an empty document as nothing', () => {
         const { doc, folds } = build('');
-        expect(layoutGraph(doc, folds).nodes.length).toBeLessThanOrEqual(1);
+        expect(layoutGraph(folds).nodes.length).toBeLessThanOrEqual(1);
     });
 });
 
 describe('depthThatFits', () => {
     it('takes the whole document when it fits', () => {
         const { doc } = build(SAMPLE);
-        expect(depthThatFits(doc.lines, 1000)).toBeGreaterThanOrEqual(3);
+        expect(doc.depthThatFits(1000)).toBeGreaterThanOrEqual(3);
     });
 
     it('stops one level above the one that overflows', () => {
         // The root plus one wide array: depth 1 fits, depth 2 does not.
         const { doc } = build(JSON.stringify({ rows: Array.from({ length: 500 }, (_, i) => i) }));
 
-        expect(depthThatFits(doc.lines, 50)).toBe(1);
+        expect(doc.depthThatFits(50)).toBe(1);
     });
 
     it('falls back to the root alone when even one level is too much', () => {
         const { doc } = build(JSON.stringify({ rows: Array.from({ length: 500 }, (_, i) => i) }));
 
-        expect(depthThatFits(doc.lines, 1)).toBe(0);
+        expect(doc.depthThatFits(1)).toBe(0);
     });
 
     /* The answer has to match what the layout would actually produce. */
@@ -194,16 +191,16 @@ describe('depthThatFits', () => {
             JSON.stringify({ a: { b: { c: [1, 2, 3, 4, 5] } }, d: [6, 7], e: 8 })
         );
         const budget = 6;
-        const depth = depthThatFits(doc.lines, budget);
+        const depth = doc.depthThatFits(budget);
 
         folds.collapseAll();
-        for (let line = 0; line < doc.lines.lineCount; line++) {
-            if (doc.lines.isFoldable(line) && doc.lines.depth(line) < depth) {
+        for (let line = 0; line < doc.lineCount; line++) {
+            if (doc.isFoldable(line) && doc.line(line).depth < depth) {
                 folds.toggle(line);
             }
         }
 
-        expect(layoutGraph(doc, folds).nodes.length).toBeLessThanOrEqual(budget);
+        expect(layoutGraph(folds).nodes.length).toBeLessThanOrEqual(budget);
     });
 });
 

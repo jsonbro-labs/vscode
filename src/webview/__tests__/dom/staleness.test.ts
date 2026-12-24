@@ -10,6 +10,8 @@
  */
 import { Shell } from '../../shell';
 import { mountPanel } from './helpers/fixture';
+import { formatText, PrettyDocument } from '../../engine/pretty-document';
+import { DocumentWorkerClient } from '../../worker/client';
 
 function start(mode: 'format' | 'diff'): Shell {
     mountPanel(mode);
@@ -266,5 +268,219 @@ describe('the original, once changes have been applied to it', () => {
         el('clear-left-json').click();
 
         expect(badge('left-json-flag').hidden).toBe(true);
+    });
+});
+
+/* Repairs mean almost everything can be formatted. What cannot must not leave
+   the previous document looking like the answer. */
+describe('a document that cannot be formatted', () => {
+    const tooLarge = '['.repeat(20_000);
+    const status = () => el('status-left').textContent;
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        start('format');
+        type('input', '{"old":1}');
+        el('action-btn').click();
+    });
+
+    afterEach(() => jest.useRealTimers());
+
+    it('leaves the output marked as out of date', () => {
+        type('input', tooLarge);
+        el('action-btn').click();
+
+        expect(status()).toContain('too large to show');
+        expect(flagOn('output-panel')).toBe('stale');
+        expect(el('output').textContent).toContain('"old"');
+    });
+
+    it('says so in the visual view too', () => {
+        el('visual-mode').click();
+        type('input', tooLarge);
+        jest.runOnlyPendingTimers();
+
+        expect(status()).toContain('too large to show');
+        expect(flagOn('visual-panel')).toBe('stale');
+    });
+
+    it('is forgotten once the next one works', () => {
+        type('input', tooLarge);
+        el('action-btn').click();
+        type('input', '{"new":2}');
+        el('action-btn').click();
+
+        expect(flagOn('output-panel')).toBeNull();
+        expect(el('output').textContent).toContain('"new"');
+    });
+});
+
+describe('a failure, wherever the reader goes next', () => {
+    const tooLarge = '['.repeat(20_000);
+    const status = () => el('status-left').textContent;
+    const fromHost = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
+    const settled = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    afterEach(() => jest.restoreAllMocks());
+
+    /** Opens a file whose text is `text`, or one that cannot be read. */
+    async function open(text: string | null): Promise<jest.SpyInstance> {
+        const read = jest
+            .spyOn(DocumentWorkerClient.prototype, 'formatUrl')
+            .mockImplementation(async () => {
+                if (text === null) {
+                    throw new Error('Could not read the file (404)');
+                }
+                return formatText(text);
+            });
+        fromHost({ command: 'openUrl', url: 'file.json', label: 'file.json' });
+        await settled();
+        return read;
+    }
+
+    it('is forgotten once a file opens', async () => {
+        start('format');
+        type('input', '{"old":1}');
+        el('action-btn').click();
+        await open(null);
+        expect(flagOn('output-panel')).toBe('stale');
+
+        await open('{"file":2}');
+        expect(flagOn('output-panel')).toBeNull();
+        expect(el('output').textContent).toContain('"file"');
+    });
+
+    it.each(['output-flag', 'visual-flag', 'action-btn'])(
+        'to open a file is put right by opening it again, from %s',
+        async flag => {
+            start('format');
+            type('input', '{"old":1}');
+            el('action-btn').click();
+            await open(null);
+            await open(null);
+
+            jest.restoreAllMocks();
+            const read = jest
+                .spyOn(DocumentWorkerClient.prototype, 'formatUrl')
+                .mockImplementation(async () => formatText('{"file":2}'));
+            badge(flag).click();
+            await settled();
+
+            expect(read).toHaveBeenCalledTimes(1);
+            expect(el('output').textContent).toContain('"file"');
+            expect(flagOn('output-panel')).toBeNull();
+            expect(flagOn('visual-panel')).toBeNull();
+        }
+    );
+
+    it('to open one file does not get in the way of the next', async () => {
+        start('format');
+        type('input', '{"old":1}');
+        el('action-btn').click();
+        await open(null);
+        el('visual-mode').click();
+        expect(flagOn('visual-panel')).toBe('stale');
+
+        let arrive: () => void = () => undefined;
+        const read = jest
+            .spyOn(DocumentWorkerClient.prototype, 'formatUrl')
+            .mockImplementation(
+                () =>
+                    new Promise(resolve => {
+                        arrive = () => resolve(formatText('{"next":2}'));
+                    })
+            );
+        fromHost({ command: 'openUrl', url: 'next.json', label: 'next.json' });
+        // Panels from earlier tests heard it too.
+        read.mockClear();
+        el('visual-mode').click();
+        expect(flagOn('visual-panel')).toBeNull();
+        expect(status()).not.toContain('404');
+
+        // Typed and taken back, which rebuilds after a pause.
+        type('input', 'x');
+        type('input', '');
+        await new Promise(resolve => setTimeout(resolve, 400));
+        arrive();
+        await settled();
+
+        expect(read).not.toHaveBeenCalled();
+        expect(el('output').textContent).toContain('"next"');
+    });
+
+    it('to open a file is not tried again once the panel is cleared', async () => {
+        start('format');
+        const read = await open(null);
+        read.mockClear();
+        el('clear').click();
+        el('visual-mode').click();
+        el('action-btn').click();
+        type('input', 'x');
+        type('input', '');
+        await new Promise(resolve => setTimeout(resolve, 400));
+
+        expect(read).not.toHaveBeenCalled();
+        expect(status()).toBe('');
+    });
+
+    it('leaves nothing behind once the panel is cleared', () => {
+        start('format');
+        type('input', '{"old":1}');
+        el('action-btn').click();
+        type('input', tooLarge);
+        el('action-btn').click();
+        el('clear').click();
+
+        expect(flagOn('output-panel')).toBeNull();
+        expect(flagOn('visual-panel')).toBeNull();
+        expect(status()).toBe('');
+    });
+
+    it.each([
+        ['nothing', ''],
+        ['an older document', '{"old":1}']
+    ])('is still said in the visual view with %s on show', (_, before) => {
+        start('format');
+        if (before) {
+            type('input', before);
+            el('action-btn').click();
+        }
+        type('input', tooLarge);
+        el('action-btn').click();
+
+        el('visual-mode').click();
+        expect(status()).toContain('too large to show');
+        document.querySelector<HTMLElement>('[data-visual-shape="graph"]')?.click();
+        expect(status()).toContain('too large to show');
+        el('format-mode').click();
+        el('visual-mode').click();
+        expect(status()).toContain('too large to show');
+    });
+
+    it('does not leave the old document under the name of a new one in a comparison', () => {
+        start('diff');
+        fromHost({ command: 'loadDiffSide', side: 'left', json: '{"old":1}', label: 'a.json' });
+        expect(el('left-json-panel').dataset.view).toBe('view');
+
+        fromHost({ command: 'loadDiffSide', side: 'left', json: tooLarge, label: 'b.json' });
+        expect(el('left-json-panel').dataset.view).toBe('edit');
+        expect(el('left-json-view').textContent).not.toContain('old');
+        expect(el('left-json-meta').textContent).toBe('');
+        expect(el<HTMLTextAreaElement>('left-json').value).toBe(tooLarge);
+        expect(status()).toContain('too large to show');
+    });
+
+    it('releases both documents of a comparison that cannot be shown', () => {
+        start('diff');
+        type('left-json', '1');
+        type('right-json', '2');
+        const release = jest.spyOn(PrettyDocument.prototype, 'release');
+        jest.spyOn(PrettyDocument.prototype, 'toString').mockImplementation(() => {
+            throw new Error('no room');
+        });
+        el('action-btn').click();
+
+        expect(release).toHaveBeenCalledTimes(2);
+        expect(el('diff-output').textContent).toContain('no room');
     });
 });

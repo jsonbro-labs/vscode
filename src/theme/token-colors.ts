@@ -12,8 +12,6 @@
  * custom properties; `contributes.colors` supplies the fallback for the cases
  * this cannot resolve, so a failure here is cosmetic rather than fatal.
  */
-import { ValueSink } from '../webview/engine/parse-sink';
-import { parseInto } from '../webview/engine/recovering-parser';
 import type { SyntaxColors } from '../shared/messages';
 
 /**
@@ -76,6 +74,8 @@ export interface ThemeSource {
     resolve(from: string, relative: string): string;
     /** Reads a theme file's text, or returns null when it cannot be read. */
     read(location: string): Promise<string | null>;
+    /** Reads JSON that may have comments and trailing commas. */
+    parse(text: string): unknown;
 }
 
 /**
@@ -153,9 +153,8 @@ async function collectRules(
         return [];
     }
 
-    // Theme files are JSONC: comments and trailing commas are common in them,
-    // and this extension already owns a parser that tolerates both.
-    const { value } = parseInto(text, new ValueSink());
+    // Theme files are JSONC: comments and trailing commas are common in them.
+    const value = source.parse(text);
     if (!isRecord(value)) {
         return [];
     }

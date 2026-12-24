@@ -6,22 +6,19 @@
  * where guessing would go wrong: object keys that look like array indices,
  * keys needing escapes, and containers nested inside arrays.
  */
-import { LineKind, LineTable } from '../engine/line-index';
-import { lineForPath, NOT_FOUND, pathForLine } from '../engine/path-index';
-import { PrettySink, type PrettyDocument } from '../engine/pretty-sink';
-import { parseInto } from '../engine/recovering-parser';
+import { formatText, LineKind, NOT_FOUND, type PrettyDocument } from '../engine/pretty-document';
 
 function format(json: string, indent = 2): PrettyDocument {
-    return parseInto(json, new PrettySink({ indent })).value;
+    return formatText(json, indent).doc;
 }
 
 /** The text of the line a path resolves to, trimmed of its indent. */
 function textAt(doc: PrettyDocument, path: string[]): string {
-    const line = lineForPath(doc, path);
+    const line = doc.lineForPath(path);
     if (line === NOT_FOUND) {
         return 'NOT FOUND';
     }
-    return doc.text.slice(doc.lines.start(line), doc.lines.end(line, doc.text.length)).trim();
+    return doc.lineText(line).trim();
 }
 
 describe('lineForPath', () => {
@@ -64,28 +61,28 @@ describe('lineForPath', () => {
     });
 
     it('resolves the empty path to the root', () => {
-        expect(lineForPath(doc, [])).toBe(0);
+        expect(doc.lineForPath([])).toBe(0);
     });
 
     describe('paths that lead nowhere', () => {
         it('rejects a missing property', () => {
-            expect(lineForPath(doc, ['nope'])).toBe(NOT_FOUND);
+            expect(doc.lineForPath(['nope'])).toBe(NOT_FOUND);
         });
 
         it('rejects an index past the end of an array', () => {
-            expect(lineForPath(doc, ['flags', '9'])).toBe(NOT_FOUND);
+            expect(doc.lineForPath(['flags', '9'])).toBe(NOT_FOUND);
         });
 
         it('rejects descending into a scalar', () => {
-            expect(lineForPath(doc, ['name', 'x'])).toBe(NOT_FOUND);
+            expect(doc.lineForPath(['name', 'x'])).toBe(NOT_FOUND);
         });
 
         it('rejects descending into an empty container', () => {
-            expect(lineForPath(doc, ['empty', 'x'])).toBe(NOT_FOUND);
+            expect(doc.lineForPath(['empty', 'x'])).toBe(NOT_FOUND);
         });
 
         it('rejects a non-numeric segment on an array', () => {
-            expect(lineForPath(doc, ['flags', 'first'])).toBe(NOT_FOUND);
+            expect(doc.lineForPath(['flags', 'first'])).toBe(NOT_FOUND);
         });
     });
 
@@ -138,7 +135,7 @@ describe('lineForPath', () => {
         );
 
         const started = Date.now();
-        const line = lineForPath(wide, ['rows', '19999', 'name']);
+        const line = wide.lineForPath(['rows', '19999', 'name']);
         expect(line).not.toBe(NOT_FOUND);
         expect(Date.now() - started).toBeLessThan(500);
     });
@@ -154,11 +151,11 @@ describe('pathForLine', () => {
     );
 
     it('names a top-level property', () => {
-        expect(pathForLine(doc, lineForPath(doc, ['name']))).toEqual(['name']);
+        expect(doc.pathForLine(doc.lineForPath(['name']))).toEqual(['name']);
     });
 
     it('numbers an array element', () => {
-        expect(pathForLine(doc, lineForPath(doc, ['items', '1', 'id']))).toEqual([
+        expect(doc.pathForLine(doc.lineForPath(['items', '1', 'id']))).toEqual([
             'items',
             '1',
             'id'
@@ -166,16 +163,16 @@ describe('pathForLine', () => {
     });
 
     it('round-trips every line of the document', () => {
-        for (let line = 1; line < doc.lines.lineCount; line++) {
-            if (doc.lines.kind(line) === LineKind.Closer) {
+        for (let line = 1; line < doc.lineCount; line++) {
+            if (doc.line(line).kind === LineKind.Closer) {
                 continue;
             }
-            expect(lineForPath(doc, pathForLine(doc, line))).toBe(line);
+            expect(doc.lineForPath(doc.pathForLine(line))).toBe(line);
         }
     });
 
     it('gives the root an empty path', () => {
-        expect(pathForLine(doc, 0)).toEqual([]);
+        expect(doc.pathForLine(0)).toEqual([]);
     });
 });
 
@@ -183,53 +180,32 @@ describe('the node columns', () => {
     const doc = format(JSON.stringify({ obj: { a: 1, b: 2 }, arr: [1, 2, 3], empty: [], n: 4 }));
 
     it('records what kind of thing is on each line', () => {
-        expect(doc.lines.kind(0)).toBe(LineKind.Object);
-        expect(doc.lines.kind(lineForPath(doc, ['obj']))).toBe(LineKind.Object);
-        expect(doc.lines.kind(lineForPath(doc, ['arr']))).toBe(LineKind.Array);
-        expect(doc.lines.kind(lineForPath(doc, ['n']))).toBe(LineKind.Scalar);
+        expect(doc.line(0).kind).toBe(LineKind.Object);
+        expect(doc.line(doc.lineForPath(['obj'])).kind).toBe(LineKind.Object);
+        expect(doc.line(doc.lineForPath(['arr'])).kind).toBe(LineKind.Array);
+        expect(doc.line(doc.lineForPath(['n'])).kind).toBe(LineKind.Scalar);
     });
 
     it('marks the closing bracket of a multi-line container', () => {
-        const closer = doc.lines.foldEnd(lineForPath(doc, ['arr']));
-        expect(doc.lines.kind(closer)).toBe(LineKind.Closer);
+        const closer = doc.line(doc.lineForPath(['arr'])).foldEnd;
+        expect(doc.line(closer).kind).toBe(LineKind.Closer);
     });
 
     /* An empty container stays on one line, so that line is still the array. */
     it('leaves a one-line container as its own kind', () => {
-        const line = lineForPath(doc, ['empty']);
-        expect(doc.lines.kind(line)).toBe(LineKind.Array);
-        expect(doc.lines.childCount(line)).toBe(0);
+        const line = doc.lineForPath(['empty']);
+        expect(doc.line(line).kind).toBe(LineKind.Array);
+        expect(doc.line(line).childCount).toBe(0);
     });
 
     it('counts direct children', () => {
-        expect(doc.lines.childCount(0)).toBe(4);
-        expect(doc.lines.childCount(lineForPath(doc, ['obj']))).toBe(2);
-        expect(doc.lines.childCount(lineForPath(doc, ['arr']))).toBe(3);
-    });
-
-    it('records where a property name sits', () => {
-        const line = lineForPath(doc, ['n']);
-        const { start, length } = doc.lines.keyRange(line);
-        expect(doc.text.slice(start, start + length)).toBe('"n"');
+        expect(doc.line(0).childCount).toBe(4);
+        expect(doc.line(doc.lineForPath(['obj'])).childCount).toBe(2);
+        expect(doc.line(doc.lineForPath(['arr'])).childCount).toBe(3);
     });
 
     it('gives an array element no name', () => {
-        expect(doc.lines.keyRange(lineForPath(doc, ['arr', '0'])).length).toBe(0);
-    });
-
-    /* Formatting happens in the worker, so every column has to survive the
-       trip back or the panel would hold an index missing half of itself. */
-    it('survives the round trip through a worker message', () => {
-        const original = format(JSON.stringify({ a: [1, 2], b: 3 }));
-        const restored = {
-            text: original.text,
-            lines: LineTable.deserialize(original.lines.serialize())
-        };
-
-        expect(lineForPath(restored, ['a', '1'])).toBe(lineForPath(original, ['a', '1']));
-        expect(restored.lines.childCount(0)).toBe(2);
-        expect(restored.lines.kind(lineForPath(restored, ['a']))).toBe(LineKind.Array);
-        expect(restored.lines.keyRange(lineForPath(restored, ['b'])).length).toBe(3);
-        expect(restored.lines.ordinal(lineForPath(restored, ['a', '1']))).toBe(1);
+        expect(doc.nodeAt(doc.lineForPath(['arr', '0'])).key).toBe('');
+        expect(doc.nodeAt(doc.lineForPath(['n'])).key).toBe('n');
     });
 });

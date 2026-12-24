@@ -8,7 +8,11 @@
  * only the rows on screen cost anything, and nesting costs nothing at all.
  */
 
+import type { Span } from './engine/pretty-document';
+
 export interface RenderLineOptions {
+    /** What each part of the line is, as the engine classified it. */
+    spans: readonly Span[];
     /** 1-based line number for the gutter. */
     lineNumber: number;
     /** True when a container opens on this line and can be folded. */
@@ -63,105 +67,13 @@ export class JSONFormatter {
               }" data-tip="${options.collapsed ? 'Expand' : 'Collapse'} this block"></span>`
             : '<span class="fold-spacer" aria-hidden="true"></span>';
 
-        const content = tokenize(text, options.matches ?? []);
+        const content = paint(text, options.spans, options.matches ?? []);
         const ellipsis = options.collapsed ? '<span class="fold-ellipsis">&#8943;</span>' : '';
 
         const selected = options.highlighted ? ' is-selected' : '';
 
         return `<div class="json-line${selected}" data-line="${options.lineNumber}">${gutter}${fold}<span class="json-line__text">${content}${ellipsis}</span></div>`;
     }
-}
-
-export interface Span {
-    start: number;
-    end: number;
-    className: string;
-}
-
-const KEYWORDS: ReadonlyArray<readonly [string, string]> = [
-    ['true', 'boolean'],
-    ['false', 'boolean'],
-    ['null', 'null']
-];
-
-function tokenize(
-    line: string,
-    matches: ReadonlyArray<{ start: number; end: number; current?: boolean }>
-): string {
-    return paint(line, lineSpans(line), matches);
-}
-
-/**
- * Classifies the pieces of a formatted JSON line.
- *
- * The line comes from the pretty-printer, so it is always well formed: at most
- * one property name, then one value, then punctuation. That makes a single
- * left-to-right pass enough, with no need to re-parse anything.
- *
- * Search uses this too, so that "match keys only" means the same thing as the
- * colour on screen rather than being decided separately.
- */
-export function lineSpans(line: string): Span[] {
-    const spans: Span[] = [];
-    let i = 0;
-
-    while (i < line.length) {
-        const ch = line[i];
-
-        if (ch === '"') {
-            const end = endOfString(line, i);
-            // A name is a string followed by a colon; anything else is a value.
-            const after = line.slice(end).match(/^\s*:/);
-            spans.push({ start: i, end, className: after ? 'key' : 'string' });
-            i = end;
-            continue;
-        }
-
-        if (ch === '-' || (ch >= '0' && ch <= '9')) {
-            const match = /^-?\d+(\.\d+)?([eE][+-]?\d+)?/.exec(line.slice(i));
-            if (match) {
-                spans.push({ start: i, end: i + match[0].length, className: 'number' });
-                i += match[0].length;
-                continue;
-            }
-        }
-
-        const keyword = KEYWORDS.find(([word]) => line.startsWith(word, i));
-        if (keyword) {
-            spans.push({ start: i, end: i + keyword[0].length, className: keyword[1] });
-            i += keyword[0].length;
-            continue;
-        }
-
-        if (ch === '{' || ch === '}') {
-            spans.push({ start: i, end: i + 1, className: 'brace' });
-        } else if (ch === '[' || ch === ']') {
-            spans.push({ start: i, end: i + 1, className: 'bracket' });
-        } else if (ch === ',') {
-            spans.push({ start: i, end: i + 1, className: 'comma' });
-        } else if (ch === ':') {
-            spans.push({ start: i, end: i + 1, className: 'colon' });
-        }
-        i++;
-    }
-
-    return spans;
-}
-
-/** The index just past the closing quote of the string starting at `from`. */
-function endOfString(line: string, from: number): number {
-    let i = from + 1;
-    while (i < line.length) {
-        if (line[i] === '\\') {
-            i += 2;
-            continue;
-        }
-        if (line[i] === '"') {
-            return i + 1;
-        }
-        i++;
-    }
-    return line.length;
 }
 
 /**
@@ -173,7 +85,7 @@ function endOfString(line: string, from: number): number {
  */
 function paint(
     line: string,
-    spans: Span[],
+    spans: readonly Span[],
     matches: ReadonlyArray<{ start: number; end: number; current?: boolean }>
 ): string {
     const boundaries = new Set<number>([0, line.length]);

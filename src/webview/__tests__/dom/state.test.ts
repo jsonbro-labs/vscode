@@ -30,6 +30,8 @@ function installVsCodeApi(initial: PanelState | undefined) {
 function boot(mode: PanelKind): void {
     jest.isolateModules(() => {
         mountPanel(mode);
+        // The engine belongs to the registry too, so this one needs its own.
+        require('../helpers/engine');
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         const { Shell } = require('../../shell');
         new Shell().start();

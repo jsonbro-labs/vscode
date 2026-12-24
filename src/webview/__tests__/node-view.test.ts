@@ -4,14 +4,11 @@
  * The tree does not parse anything of its own, so everything a node shows has
  * to be recoverable from the line index and the text beside it.
  */
-import { FoldState, isCloserLine, LineKind, nodeCount } from '../engine/line-index';
-import { nodeAt, subtreeText } from '../engine/node-view';
-import { lineForPath } from '../engine/path-index';
-import { PrettySink, type PrettyDocument } from '../engine/pretty-sink';
-import { parseInto } from '../engine/recovering-parser';
+import { FoldState } from '../engine/folds';
+import { formatText, LineKind, type PrettyDocument } from '../engine/pretty-document';
 
 function format(json: string): PrettyDocument {
-    return parseInto(json, new PrettySink({ indent: 2 })).value;
+    return formatText(json).doc;
 }
 
 const doc = format(
@@ -27,7 +24,7 @@ const doc = format(
     })
 );
 
-const node = (path: string[]) => nodeAt(doc, lineForPath(doc, path));
+const node = (path: string[]) => doc.nodeAt(doc.lineForPath(path));
 
 describe('nodeAt', () => {
     it('names the type of each scalar', () => {
@@ -40,7 +37,7 @@ describe('nodeAt', () => {
     it('names the type of each container', () => {
         expect(node(['tags']).type).toBe('array');
         expect(node(['author']).type).toBe('object');
-        expect(nodeAt(doc, 0).type).toBe('object');
+        expect(doc.nodeAt(0).type).toBe('object');
     });
 
     it('decodes the property name', () => {
@@ -49,7 +46,7 @@ describe('nodeAt', () => {
 
     it('decodes a name that needed escaping', () => {
         const tricky = format(JSON.stringify({ 'a "quoted" key': 1 }));
-        expect(nodeAt(tricky, lineForPath(tricky, ['a "quoted" key'])).key).toBe('a "quoted" key');
+        expect(tricky.nodeAt(tricky.lineForPath(['a "quoted" key'])).key).toBe('a "quoted" key');
     });
 
     it('gives an array element no name, and marks it as indexed', () => {
@@ -59,7 +56,7 @@ describe('nodeAt', () => {
     });
 
     it('does not mistake the root for an array element', () => {
-        expect(nodeAt(doc, 0).indexed).toBe(false);
+        expect(doc.nodeAt(0).indexed).toBe(false);
     });
 
     /*
@@ -76,18 +73,18 @@ describe('nodeAt', () => {
         it('is -1 for anything that has a name of its own', () => {
             expect(node(['name']).index).toBe(-1);
             expect(node(['author', 'first']).index).toBe(-1);
-            expect(nodeAt(doc, 0).index).toBe(-1);
+            expect(doc.nodeAt(0).index).toBe(-1);
         });
 
         it('keeps counting past the point a walk would start to hurt', () => {
             const long = format(JSON.stringify({ rows: Array.from({ length: 500 }, (_, i) => i) }));
-            expect(nodeAt(long, lineForPath(long, ['rows', '499'])).index).toBe(499);
+            expect(long.nodeAt(long.lineForPath(['rows', '499'])).index).toBe(499);
         });
 
         it('numbers each array from its own start', () => {
             const nested = format(JSON.stringify([['a', 'b'], ['c']]));
-            expect(nodeAt(nested, lineForPath(nested, ['1'])).index).toBe(1);
-            expect(nodeAt(nested, lineForPath(nested, ['1', '0'])).index).toBe(0);
+            expect(nested.nodeAt(nested.lineForPath(['1'])).index).toBe(1);
+            expect(nested.nodeAt(nested.lineForPath(['1', '0'])).index).toBe(0);
         });
     });
 
@@ -109,8 +106,8 @@ describe('nodeAt', () => {
 
         it('does not say "1 propertys"', () => {
             const one = format(JSON.stringify({ a: { b: 1 }, c: [1] }));
-            expect(nodeAt(one, lineForPath(one, ['a'])).preview).toBe('1 property');
-            expect(nodeAt(one, lineForPath(one, ['c'])).preview).toBe('1 item');
+            expect(one.nodeAt(one.lineForPath(['a'])).preview).toBe('1 property');
+            expect(one.nodeAt(one.lineForPath(['c'])).preview).toBe('1 item');
         });
 
         it('says an empty container is empty', () => {
@@ -120,7 +117,7 @@ describe('nodeAt', () => {
 
         it('keeps a value containing a comma intact', () => {
             const commas = format(JSON.stringify({ a: 'x, y, z', b: 1 }));
-            expect(nodeAt(commas, lineForPath(commas, ['a'])).preview).toBe('"x, y, z"');
+            expect(commas.nodeAt(commas.lineForPath(['a'])).preview).toBe('"x, y, z"');
         });
     });
 
@@ -140,31 +137,31 @@ describe('nodeAt', () => {
 
 describe('subtreeText', () => {
     it('returns a scalar as its own line', () => {
-        expect(subtreeText(doc, lineForPath(doc, ['name']))).toBe('"name": "Ada"');
+        expect(doc.subtreeText(doc.lineForPath(['name']))).toBe('"name": "Ada"');
     });
 
     it('returns a container with everything under it', () => {
-        expect(subtreeText(doc, lineForPath(doc, ['tags']))).toBe('"tags": [\n  "a",\n  "b"\n]');
+        expect(doc.subtreeText(doc.lineForPath(['tags']))).toBe('"tags": [\n  "a",\n  "b"\n]');
     });
 
     /* A copied subtree should paste cleanly, not carry the indent it had. */
     it('strips the indentation the node was sitting at', () => {
         const nested = format(JSON.stringify({ outer: { inner: { leaf: 1 } } }));
-        const text = subtreeText(nested, lineForPath(nested, ['outer', 'inner']));
+        const text = nested.subtreeText(nested.lineForPath(['outer', 'inner']));
 
         expect(text).toBe('"inner": {\n  "leaf": 1\n}');
     });
 
     it('drops the comma separating the node from its sibling', () => {
-        expect(subtreeText(doc, lineForPath(doc, ['count']))).toBe('"count": 42');
+        expect(doc.subtreeText(doc.lineForPath(['count']))).toBe('"count": 42');
     });
 });
 
 describe('recognising a closing bracket', () => {
     const closers = () => {
         const lines: number[] = [];
-        for (let line = 0; line < doc.lines.lineCount; line++) {
-            if (isCloserLine(doc.lines, line)) {
+        for (let line = 0; line < doc.lineCount; line++) {
+            if (doc.line(line).kind === LineKind.Closer) {
                 lines.push(line);
             }
         }
@@ -174,8 +171,8 @@ describe('recognising a closing bracket', () => {
     it('finds every line holding only a closing bracket', () => {
         expect(closers().length).toBeGreaterThan(0);
         for (const line of closers()) {
-            expect(doc.lines.kind(line)).toBe(LineKind.Closer);
-            expect(doc.text.slice(doc.lines.start(line), doc.lines.end(line, doc.text.length)).trim())
+            expect(doc.line(line).kind).toBe(LineKind.Closer);
+            expect(doc.lineText(line).trim())
                 .toMatch(/^[}\]],?$/);
         }
     });
@@ -183,21 +180,21 @@ describe('recognising a closing bracket', () => {
     /* Three containers span several lines: the root, `tags` and `author`. */
     it('is what turns the line count into a node count', () => {
         expect(closers()).toHaveLength(3);
-        expect(nodeCount(doc.lines)).toBe(doc.lines.lineCount - 3);
+        expect(doc.nodeCount).toBe(doc.lineCount - 3);
     });
 });
 
 describe('FoldState with always-hidden lines', () => {
-    const treeState = () => new FoldState(doc.lines, { alwaysHidden: isCloserLine });
+    const treeState = () => new FoldState(doc, { hideClosers: true });
 
     it('leaves the closing brackets out of the rows', () => {
-        expect(treeState().visibleCount).toBe(doc.lines.lineCount - 3);
+        expect(treeState().visibleCount).toBe(doc.lineCount - 3);
     });
 
     it('maps every row back to a line that is not a closer', () => {
         const folds = treeState();
         for (let row = 0; row < folds.visibleCount; row++) {
-            expect(doc.lines.kind(folds.lineAt(row))).not.toBe(LineKind.Closer);
+            expect(doc.line(folds.lineAt(row)).kind).not.toBe(LineKind.Closer);
         }
     });
 
@@ -210,8 +207,8 @@ describe('FoldState with always-hidden lines', () => {
 
     it('reports a hidden closer as having no row', () => {
         const folds = treeState();
-        for (const closer of [...Array(doc.lines.lineCount).keys()].filter(l =>
-            isCloserLine(doc.lines, l)
+        for (const closer of [...Array(doc.lineCount).keys()].filter(l =>
+            doc.line(l).kind === LineKind.Closer
         )) {
             expect(folds.rowAt(closer)).toBe(-1);
         }
@@ -220,7 +217,7 @@ describe('FoldState with always-hidden lines', () => {
     it('collapses a container to a single row', () => {
         const folds = treeState();
         const before = folds.visibleCount;
-        folds.toggle(lineForPath(doc, ['author']));
+        folds.toggle(doc.lineForPath(['author']));
 
         // `author` had two children on their own lines, plus its closer, but
         // the closer was already hidden.
@@ -230,7 +227,7 @@ describe('FoldState with always-hidden lines', () => {
     it('restores the rows when reopened', () => {
         const folds = treeState();
         const before = folds.visibleCount;
-        const line = lineForPath(doc, ['author']);
+        const line = doc.lineForPath(['author']);
 
         folds.toggle(line);
         folds.toggle(line);

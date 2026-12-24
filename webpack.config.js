@@ -88,6 +88,16 @@ module.exports = [
     },
     devtool: 'nosources-source-map',
     plugins: [
+      // The Rust engine, from `npm run build:engine`. Without it the build
+      // fails, because nothing in the panel works without it either.
+      new CopyWebpackPlugin({
+        patterns: [
+          {
+            from: path.resolve(__dirname, 'engine/target/wasm32-unknown-unknown/release/jsonbro_engine.wasm'),
+            to: path.resolve(__dirname, 'out/webview/engine.wasm')
+          }
+        ]
+      }),
       // The codicon font ships inside the extension because .vscodeignore
       // excludes node_modules, so it cannot be referenced from there at runtime.
       new CopyWebpackPlugin({

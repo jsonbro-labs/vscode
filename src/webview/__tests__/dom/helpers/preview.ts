@@ -197,24 +197,28 @@ export function buildPreview(mode: 'format' | 'diff', theme: string, seed: strin
         path.join(process.env.JSONBRO_PREVIEW as string, 'worker.js')
     );
     html = html.replace(/data-worker-src="[^"]*"/, 'data-worker-src="worker.js"');
+    // Part of the page, because a page opened from disk may not fetch files.
+    const engine = fs.readFileSync(path.join(ROOT, 'out', 'webview', 'engine.wasm'), 'base64');
+    html = html.replace(
+        /data-engine-src="[^"]*"/,
+        `data-engine-src="data:application/wasm;base64,${engine}"`
+    );
 
     html = html.replace(
         /<script[^>]*><\/script>/,
         `<script>
             window.acquireVsCodeApi = () => ({
-                postMessage: () => undefined,
+                // Every handler is in place by then, and the engine loaded.
+                postMessage: message => {
+                    if (message.command === 'ready') {
+                        setTimeout(() => { ${seed} }, 0);
+                    }
+                },
                 getState: () => undefined,
                 setState: () => undefined
             });
         </script>
-        <script>${bundle}</script>
-        <script>
-            // The bundle starts on DOMContentLoaded, so the seed has to queue
-            // behind it rather than running the moment it is parsed.
-            window.addEventListener('DOMContentLoaded', () => {
-                setTimeout(() => { ${seed} }, 0);
-            });
-        </script>`
+        <script>${bundle}</script>`
     );
 
     return html;

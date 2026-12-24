@@ -1,4 +1,4 @@
-import { JSONParser } from '../json-parser';
+import { JSONParser } from './helpers/json-parser';
 
 describe('JSONParser', () => {
     describe('parseFlexible - Valid JSON (no fixes needed)', () => {
@@ -606,22 +606,6 @@ describe('JSONParser', () => {
         });
     });
 
-    describe('getParseErrorMessage', () => {
-        it('lists what was repaired, with line numbers', () => {
-            const message = JSONParser.getParseErrorMessage('{\n  "a": 1\n  "b": 2');
-
-            expect(message).toContain('Line 3');
-            expect(message).toContain('comma');
-        });
-
-        it('falls back to the underlying error when nothing was repaired', () => {
-            const message = JSONParser.getParseErrorMessage('{"a": 1}', new Error('boom'));
-
-            expect(message).toContain('boom');
-        });
-    });
-
-    
     describe('parseWithStatus - Determines when warnings are needed', () => {
         it('should NOT set wasStructurallyFixed for valid JSON', () => {
             const input = '{"name": "John", "age": 30}';

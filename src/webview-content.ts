@@ -36,6 +36,9 @@ export class WebviewContentGenerator {
         const workerUri = webview.asWebviewUri(
             vscode.Uri.joinPath(this.context.extensionUri, 'out', 'webview', 'worker.js')
         );
+        const engineUri = webview.asWebviewUri(
+            vscode.Uri.joinPath(this.context.extensionUri, 'out', 'webview', 'engine.wasm')
+        );
 
         // The editor tab takes its name from the panel rather than from this,
         // but the two should still agree: this is what a screen reader announces
@@ -51,12 +54,15 @@ export class WebviewContentGenerator {
         // served from the cdn host, and a Worker script must be same-origin with
         // the document whatever the policy says, so the bundle is fetched and
         // started from a blob: URL. See startWorker in webview/worker/client.ts.
+        //
+        // 'wasm-unsafe-eval' allows compiling the engine, which is WebAssembly,
+        // and nothing else. The blob: worker inherits this policy.
         const csp = [
             `default-src 'none'`,
             `style-src ${webview.cspSource}`,
             `font-src ${webview.cspSource}`,
             `img-src ${webview.cspSource} data:`,
-            `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+            `script-src 'nonce-${nonce}' ${webview.cspSource} 'wasm-unsafe-eval'`,
             `worker-src ${webview.cspSource} blob:`,
             `connect-src ${webview.cspSource}`
         ].join('; ');
@@ -70,7 +76,7 @@ export class WebviewContentGenerator {
     <title>${title}</title>
     ${this.getStyleLinks(webview)}
 </head>
-<body data-mode="${mode}" data-worker-src="${workerUri}">
+<body data-mode="${mode}" data-worker-src="${workerUri}" data-engine-src="${engineUri}">
     ${this.getBodyContent(mode)}
     <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
 </body>

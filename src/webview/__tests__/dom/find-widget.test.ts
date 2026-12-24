@@ -209,6 +209,20 @@ describe('FindWidget', () => {
             expect(counter()).toBe('Invalid pattern');
         });
 
+        /* Tried in every way there is, this one would freeze the panel. */
+        it('gives up on a pattern that would take forever, and says so', () => {
+            startFormatted(JSON.stringify({ long: 'a'.repeat(5000) }));
+            openFind();
+            option('regex');
+            type('(a+)+$x');
+
+            expect(counter()).toBe('Pattern too slow');
+
+            option('regex');
+            type('long');
+            expect(counter()).toBe('1 of 1');
+        });
+
         it('does not lowercase the pattern when match case is off', () => {
             openFind();
             option('regex');

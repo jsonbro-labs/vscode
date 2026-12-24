@@ -9,7 +9,8 @@
  * because with rows rendered only while visible there is no DOM to walk -- and
  * because walking it was what made searching a large document slow.
  */
-import { InvalidPatternError, type SearchOptions, type SearchScope } from '../engine/document-search';
+import { EngineRefusal } from '../engine/engine';
+import { InvalidPatternError, type SearchOptions, type SearchScope } from '../engine/pretty-document';
 import { byId, on, qsa } from './dom';
 
 export interface FindPosition {
@@ -258,6 +259,9 @@ export class FindWidget {
             this.options.clear();
             if (error instanceof InvalidPatternError) {
                 this.report('Invalid pattern');
+            } else if (error instanceof EngineRefusal && error.reason === 'too-much-work') {
+                // It would have frozen the panel, possibly for good.
+                this.report('Pattern too slow');
             } else {
                 console.error('Error performing search:', error);
                 this.report('Search failed');

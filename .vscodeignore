@@ -3,6 +3,7 @@
 .vscode-test/**
 .claude/**
 src/**
+engine/**
 
 # Documents for testing by hand; the Run Extension launch config opens this
 # folder in the development host. Nothing in it belongs in the package.
@@ -11,8 +12,12 @@ examples/**
 .gitattributes
 tsconfig*.json
 jest.config.js
+jest.rust.config.js
 webpack.config.js
 .eslintrc.json
+
+# The banner's source; the README shows the PNG.
+images/banner.svg
 
 # Preview pages written by the visual-check harness. Gitignored, but vsce
 # packages untracked files unless they are named here.

@@ -1,4 +1,5 @@
-import { JSONFormatter, lineSpans } from '../formatter';
+import { formatText, type Span } from '../engine/pretty-document';
+import { JSONFormatter } from '../formatter';
 
 /** The rendered line stripped of markup, i.e. what a reader sees. */
 function textOf(html: string): string {
@@ -14,8 +15,25 @@ function classesIn(html: string): string[] {
     return [...html.matchAll(/class="([^"]+)"/g)].map(match => match[1]);
 }
 
+/** What the engine says about a line, found in a document that has it. */
+function lineSpans(line: string): Span[] {
+    const item = line.trim();
+    // What is left open here, the engine closes.
+    if (item === '{' || item === '[') {
+        return formatText(item === '{' ? '{k: 1' : '[1').doc.lineSpans(0);
+    }
+    const named = /^"(?:[^"\\]|\\.)*":/.test(item);
+    const more = item.endsWith(',') ? (named ? 'z: 0' : '0') : '';
+    return formatText(`${named ? '{' : '['}${item}${more}`).doc.lineSpans(1);
+}
+
 function render(line: string, options: Partial<Parameters<typeof JSONFormatter.renderLine>[1]> = {}) {
-    return JSONFormatter.renderLine(line, { lineNumber: 1, showLineNumbers: true, ...options });
+    return JSONFormatter.renderLine(line, {
+        lineNumber: 1,
+        showLineNumbers: true,
+        spans: lineSpans(line),
+        ...options
+    });
 }
 
 describe('lineSpans', () => {
@@ -170,10 +188,10 @@ describe('renderLine', () => {
     it('toggles the line-number setting', () => {
         JSONFormatter.setShowLineNumbers(false);
         expect(JSONFormatter.getShowLineNumbers()).toBe(false);
-        expect(JSONFormatter.renderLine('{', { lineNumber: 1 })).not.toContain('line-number');
+        expect(JSONFormatter.renderLine('{', { lineNumber: 1, spans: [] })).not.toContain('line-number');
 
         JSONFormatter.setShowLineNumbers(true);
-        expect(JSONFormatter.renderLine('{', { lineNumber: 1 })).toContain('line-number');
+        expect(JSONFormatter.renderLine('{', { lineNumber: 1, spans: [] })).toContain('line-number');
     });
 
     describe('escapeHtml', () => {

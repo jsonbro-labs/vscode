@@ -1,0 +1,23 @@
+# The Rust engine as a WebAssembly module for the document worker.
+# Built by `npm run build:engine`. The core is read from the sibling checkout.
+[package]
+name = "jsonbro-engine"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.93"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jsonbro-core = { path = "../../core/crates/jsonbro-core" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

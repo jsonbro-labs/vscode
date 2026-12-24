@@ -3,13 +3,12 @@
  */
 import type { Diagnostic } from '../engine/diagnostics';
 import {
-    InvalidPatternError,
-    searchDocument,
+    formatText,
+    type FormatOutcome,
+    type PrettyDocument,
     type SearchMatch,
     type SearchOptions
-} from '../engine/document-search';
-import { PrettySink, type PrettyDocument } from '../engine/pretty-sink';
-import { parseInto } from '../engine/recovering-parser';
+} from '../engine/pretty-document';
 import { JSONFormatter } from '../formatter';
 import { DocumentPane } from '../ui/document-pane';
 import { byId, on } from '../ui/dom';
@@ -19,7 +18,7 @@ import { PaneFlag } from '../ui/pane-flag';
 import { PanelGroup } from '../ui/panels';
 import { ProblemsList } from '../ui/problems-list';
 import { Splitter } from '../ui/splitter';
-import { DocumentWorkerClient, formatHere } from '../worker/client';
+import { DocumentWorkerClient } from '../worker/client';
 import { formatBytes, plural, type StatusModel } from '../ui/status-bar';
 import type { Messenger } from '../ui/messaging';
 import type { Settings } from '../../shared/messages';
@@ -58,6 +57,8 @@ export class FormatView {
      * document that is one edit out of date. This is what admits that.
      */
     private readonly staleness: PaneFlag;
+    /** The file that could not be opened, when that is the last thing that happened. */
+    private failedFile: { url: string; label: string } | null = null;
 
     /**
      * What the shell's find widget drives while this view is on screen.
@@ -99,9 +100,13 @@ export class FormatView {
         diagnostics: readonly Diagnostic[]
     ) => void = () => undefined;
 
+    /** Told why there is no new document, and null when another is on its way. */
+    public onFailure: (status: StatusModel | null) => void = () => undefined;
+
     constructor(messenger: Messenger) {
         this.messenger = messenger;
         this.worker = new DocumentWorkerClient(document.body.dataset.workerSrc ?? null);
+        this.worker.prepare();
 
         this.problems = new ProblemsList({
             onReveal: diagnostic => this.revealSourceLine(diagnostic.line)
@@ -109,7 +114,7 @@ export class FormatView {
         this.staleness = new PaneFlag({
             panelId: 'output-panel',
             buttonId: 'output-flag',
-            onAct: () => this.format()
+            onAct: () => this.refresh()
         });
 
         this.setupLayout();
@@ -126,7 +131,7 @@ export class FormatView {
         }
 
         // Propagates InvalidPatternError to the widget, which reports it.
-        const result = searchDocument(this.doc, term, options);
+        const result = this.doc.search(term, options);
 
         this.matches = result.matches;
         this.matchesTruncated = result.truncated;
@@ -271,12 +276,14 @@ export class FormatView {
      * whole story, and a pane that has never been asked to do anything is not
      * out of date.
      */
-    private markStale(): void {
+    private markStale(
+        reason = 'The input has changed since this was formatted. Format it again.'
+    ): void {
         if (this.doc) {
             this.staleness.raise(
                 'Out of date',
                 'stale',
-                'The input has changed since this was formatted. Format it again.',
+                reason,
                 'mod+enter'
             );
         }
@@ -322,9 +329,10 @@ export class FormatView {
             return;
         }
 
-        // Parsing no longer throws: broken input is repaired as far as it can
-        // be and the repairs are reported, so there is always something to
-        // show. That is the point -- the tool should fix JSON, not just judge it.
+        // Broken input is not a failure: it is repaired as far as it can be and
+        // the repairs are reported, so there is always something to show. That
+        // is the point -- the tool should fix JSON, not just judge it. Only
+        // running out of memory is one.
         //
         // Formatting goes straight from the parse to text, never building a
         // value for the document -- which is what lets a very large file be
@@ -334,8 +342,12 @@ export class FormatView {
         if (input.length <= this.maxInlineSize || !this.worker.available) {
             // Small documents finish in a few milliseconds; going through the
             // worker would cost more in round trip than it saves.
-            this.present(formatHere(input, this.indentSize), input.length, token);
-            this.recordHistory(input, record);
+            try {
+                this.present(formatText(input, this.indentSize), input.length, token);
+                this.recordHistory(input, record);
+            } catch (error) {
+                this.reportFailure(error, token);
+            }
             return;
         }
 
@@ -352,6 +364,21 @@ export class FormatView {
             .catch(error => this.reportFailure(error, token));
     }
 
+    /**
+     * Brings the output up to date, which is what the badge offers.
+     *
+     * After a file that could not be opened, that is the file again: the input
+     * box is empty then, and formatting it would clear the pane instead.
+     */
+    public refresh(record = true): void {
+        const input = byId<HTMLTextAreaElement>('input')?.value.trim();
+        if (this.failedFile && !input) {
+            this.openUrl(this.failedFile.url, this.failedFile.label);
+        } else {
+            this.format(record);
+        }
+    }
+
     /** Keeps a formatted document in history, unless it is not worth keeping. */
     private recordHistory(input: string, record: boolean): void {
         if (record && !this.loadingFromHistory) {
@@ -364,6 +391,10 @@ export class FormatView {
      * through the input box.
      */
     public openUrl(url: string, label: string): void {
+        // The badges offer to try the last file again, which would cancel this one.
+        this.failedFile = null;
+        this.staleness.lower();
+        this.onFailure(null);
         const token = ++this.formatToken;
         this.setBusy(`Reading ${label}…`);
 
@@ -379,34 +410,35 @@ export class FormatView {
                 onProgress: (stage, bytes) => this.reportProgress(stage, bytes, token)
             })
             .then(outcome => this.present(outcome, outcome.sourceLength, token))
-            .catch(error => this.reportFailure(error, token));
+            .catch(error => this.reportFailure(error, token, { url, label }));
     }
 
     /** Shows a finished format, unless a newer one has started since. */
     private present(
-        outcome: { doc: PrettyDocument; diagnostics: Diagnostic[] },
+        outcome: FormatOutcome,
         sourceLength: number,
         token: number
     ): void {
-        if (token !== this.formatToken) {
-            return;
-        }
-
         const output = byId('output');
-        if (!output) {
+        if (token !== this.formatToken || !output) {
+            outcome.doc.release();
             return;
         }
 
+        this.failedFile = null;
         this.diagnostics = outcome.diagnostics;
 
         output.classList.remove('is-error');
         output.classList.toggle('hide-line-numbers', !JSONFormatter.getShowLineNumbers());
         this.setEmpty(false);
+        const previous = this.doc;
         this.ensurePane().setDocument(outcome.doc);
 
         this.problems.show(outcome.diagnostics);
         this.publishStatus(this.describeDocument(sourceLength, outcome.diagnostics));
         this.onDocumentChange(outcome.doc, outcome.diagnostics);
+        // Only now has the visual view let go of it too.
+        previous?.release();
     }
 
     private reportProgress(stage: string, bytes: number, token: number): void {
@@ -416,14 +448,23 @@ export class FormatView {
         this.setBusy(`${stage === 'reading' ? 'Reading' : 'Formatting'} ${formatBytes(bytes)}…`);
     }
 
-    private reportFailure(error: unknown, token: number): void {
+    private reportFailure(
+        error: unknown,
+        token: number,
+        file: { url: string; label: string } | null = null
+    ): void {
         if (token !== this.formatToken) {
             return;
         }
+        this.failedFile = file;
         const message = error instanceof Error ? error.message : 'Could not format the document';
-        this.publishStatus({
+        const status: StatusModel = {
             left: [{ text: message, icon: Icons.error, tone: 'error' }]
-        });
+        };
+        this.publishStatus(status);
+        // What is still on show is an earlier document.
+        this.markStale('This is the previous document. The new one could not be formatted.');
+        this.onFailure(status);
     }
 
     private setBusy(text: string): void {
@@ -450,8 +491,13 @@ export class FormatView {
     }
 
     private reset(): void {
+        // An empty pane is not behind anything.
+        this.failedFile = null;
+        this.staleness.lower();
+        const previous = this.doc;
         this.pane?.setDocument(null);
         this.onDocumentChange(null, []);
+        previous?.release();
         this.diagnostics = [];
         this.matches = [];
         this.matchIndex = -1;
@@ -465,7 +511,7 @@ export class FormatView {
         // The line count comes from the index for free. It used to be found by
         // re-serialising the whole document and splitting on newlines, on
         // every format.
-        const lines = this.doc?.lines.lineCount ?? 0;
+        const lines = this.doc?.lineCount ?? 0;
         const bytes = sourceLength;
         // Only the ones that were not merely cosmetic; the badge is about
         // whether the document had to be rescued, not how much was tidied.
@@ -599,8 +645,7 @@ export class FormatView {
     /**
      * The formatted document as text.
      *
-     * Streamed out of the store rather than re-serialised from a value, since
-     * for a large document there is no value to serialise.
+     * The very text on screen, rather than a value written out again.
      */
     private serializeForSave(): string | null {
         return this.pane?.text() ?? null;

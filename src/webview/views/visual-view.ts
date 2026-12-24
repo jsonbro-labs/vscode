@@ -9,12 +9,14 @@
  * about a node, not about how it happens to be drawn.
  */
 import type { Diagnostic } from '../engine/diagnostics';
-import { searchDocument, type SearchMatch, type SearchOptions } from '../engine/document-search';
-import { DEFAULT_NODE_BUDGET, depthThatFits, layoutGraph } from '../engine/graph-layout';
-import { isCloserLine, nodeCount } from '../engine/line-index';
-import { nodeAt, subtreeText, type NodeView } from '../engine/node-view';
-import { pathForLine } from '../engine/path-index';
-import { type PrettyDocument } from '../engine/pretty-sink';
+import { DEFAULT_NODE_BUDGET, layoutGraph } from '../engine/graph-layout';
+import {
+    LineKind,
+    type NodeView,
+    type PrettyDocument,
+    type SearchMatch,
+    type SearchOptions
+} from '../engine/pretty-document';
 import { JSONFormatter } from '../formatter';
 import { DocumentPane, type RowContext } from '../ui/document-pane';
 import { byId, delegate, escapeHtml, on, qsa } from '../ui/dom';
@@ -74,6 +76,8 @@ export class VisualView {
      * to suggest it.
      */
     private readonly staleness: PaneFlag;
+    /** Why there is no newer document. Said instead of describing the one on show. */
+    private failure: StatusModel | null = null;
 
     /**
      * Rebuilds the picture from edited input.
@@ -116,7 +120,7 @@ export class VisualView {
         }
 
         // Propagates InvalidPatternError to the widget, which reports it.
-        const result = searchDocument(doc, term, options);
+        const result = doc.search(term, options);
         this.matches = [...result.matches];
         this.matchesTruncated = result.truncated;
         this.matchLines = new Set(this.matches.map(match => match.line));
@@ -225,6 +229,7 @@ export class VisualView {
 
         // Whatever it is being handed, it is what the input says right now.
         this.staleness.lower();
+        this.failure = null;
 
         if (!doc) {
             this.pane?.setDocument(null);
@@ -251,13 +256,20 @@ export class VisualView {
         this.ensureGraph().setDocument(doc, this.pane?.foldState ?? null);
         this.setBreadcrumb([], false);
 
-        this.nodeCount = nodeCount(doc.lines);
+        this.nodeCount = doc.nodeCount;
         this.repairCount = diagnostics.length;
         this.publishStatus(this.describe());
     }
 
     /** What the status bar says about the document, whichever shape is shown. */
     private describe(extra: StatusModel['left'] = []): StatusModel {
+        if (this.failure) {
+            return this.failure;
+        }
+        if (!this.document) {
+            // Nothing drawn is nothing to describe.
+            return {};
+        }
         return {
             left: [
                 {
@@ -322,7 +334,7 @@ export class VisualView {
                 viewport: byId('tree-output') as HTMLElement,
                 // A `}` on its own is a line of the document but not a node of
                 // the tree, so a container is one row with children beneath it.
-                alwaysHidden: isCloserLine,
+                hideClosers: true,
                 renderRow: context => this.renderRow(context),
                 // Folding from the tree has to reach the graph, which is laid
                 // out from the same state and cannot notice on its own.
@@ -438,13 +450,21 @@ export class VisualView {
         }
     }
 
-    private markStale(): void {
-        this.staleness.raise(
-            'Out of date',
-            'stale',
-            'The input has changed since this was drawn. Build it again.',
-            'mod+enter'
-        );
+    private markStale(
+        reason = 'The input has changed since this was drawn. Build it again.'
+    ): void {
+        this.staleness.raise('Out of date', 'stale', reason, 'mod+enter');
+    }
+
+    /** Says why the document on show is an earlier one, until null takes that back. */
+    public showFailure(status: StatusModel | null): void {
+        this.failure = status;
+        this.publishStatus(this.describe());
+        if (!status) {
+            this.staleness.lower();
+        } else if (this.document) {
+            this.markStale('This is the previous document. The new one could not be formatted.');
+        }
     }
 
     /** Rebuilds after a pause, so a burst of typing is one rebuild. */
@@ -509,10 +529,7 @@ export class VisualView {
                 this.graph?.revealLine(line);
             }
         } else {
-            // Nothing drawn is nothing to describe. Switching shape on an empty
-            // pane used to announce "Valid JSON, 0 nodes", which is a verdict on
-            // a document that does not exist.
-            this.publishStatus(this.document ? this.describe() : {});
+            this.publishStatus(this.describe());
         }
     }
 
@@ -538,11 +555,11 @@ export class VisualView {
         }
         this.graphFramed = true;
 
-        if (!layoutGraph(doc, folds).truncated) {
+        if (!layoutGraph(folds).truncated) {
             return;
         }
 
-        this.expandToDepth(depthThatFits(doc.lines, DEFAULT_NODE_BUDGET));
+        this.expandToDepth(doc.depthThatFits(DEFAULT_NODE_BUDGET));
     }
 
     // -------------------------------------------------------------- rendering
@@ -553,7 +570,7 @@ export class VisualView {
             return '';
         }
 
-        const node = nodeAt(doc, context.line);
+        const node = doc.nodeAt(context.line);
         const indent = this.renderIndent(node.depth);
 
         // Drawn from a rotated triangle rather than a codicon, so a row costs
@@ -684,17 +701,21 @@ export class VisualView {
     // -------------------------------------------------------------- selection
 
     /** Selection is about a node, so both shapes follow it. */
-    private select(line: number): void {
+    private select(target: number): void {
         const doc = this.pane?.document;
         if (!doc) {
             return;
         }
+        // A closing bracket is text but not a node, and a search can land on
+        // one. What it closes is what the reader is looking at.
+        const { kind, parent } = doc.line(target);
+        const line = kind === LineKind.Closer ? parent : target;
         this.pane?.selectLine(line);
         this.graph?.setSelected(line);
         // The formatted source follows the picture, so picking a node in either
         // shape shows the text it came from.
         this.source?.selectLine(line);
-        this.setBreadcrumb(pathForLine(doc, line), true);
+        this.setBreadcrumb(doc.pathForLine(line), true);
     }
 
     /** Moves the selection to the next or previous visible node. */
@@ -722,7 +743,7 @@ export class VisualView {
             return;
         }
 
-        const expandable = doc.lines.isFoldable(line);
+        const expandable = doc.isFoldable(line);
         const collapsed = folds.isCollapsed(line);
 
         if (direction === 1) {
@@ -739,13 +760,8 @@ export class VisualView {
             return;
         }
 
-        // Out to the parent: the nearest earlier line one level shallower.
-        const target = doc.lines.depth(line) - 1;
-        for (let candidate = line - 1; candidate >= 0; candidate--) {
-            if (doc.lines.depth(candidate) === target) {
-                this.select(candidate);
-                return;
-            }
+        if (line > 0) {
+            this.select(doc.line(line).parent);
         }
     }
 
@@ -760,7 +776,7 @@ export class VisualView {
     private selectedNode(): NodeView | null {
         const doc = this.pane?.document;
         const line = this.pane?.selectedLine ?? -1;
-        return doc && line !== -1 ? nodeAt(doc, line) : null;
+        return doc && line !== -1 ? doc.nodeAt(line) : null;
     }
 
     // ------------------------------------------------------------------- copy
@@ -771,7 +787,7 @@ export class VisualView {
         if (!doc || line === -1) {
             return;
         }
-        this.copy(formatPath(pathForLine(doc, line)), 'Path copied');
+        this.copy(doc.pathText(line), 'Path copied');
     }
 
     public copyValue(): void {
@@ -781,19 +797,14 @@ export class VisualView {
             return;
         }
         // A container's "value" is its whole subtree; a scalar's is its text.
-        this.copy(
-            node.type === 'object' || node.type === 'array'
-                ? valueOfSubtree(subtreeText(doc, node.line))
-                : node.preview,
-            'Value copied'
-        );
+        this.copy(doc.valueText(node.line), 'Value copied');
     }
 
     public copySubtree(): void {
         const node = this.selectedNode();
         const doc = this.pane?.document;
         if (node && doc) {
-            this.copy(subtreeText(doc, node.line), 'Subtree copied');
+            this.copy(doc.subtreeText(node.line), 'Subtree copied');
         }
     }
 
@@ -859,22 +870,4 @@ export class VisualView {
         this.graph?.dispose();
         this.graph = null;
     }
-}
-
-/** `$.users[3].email`, the spelling most tools accept. */
-export function formatPath(segments: string[]): string {
-    return segments.reduce<string>((path, segment) => {
-        if (/^\d+$/.test(segment)) {
-            return `${path}[${segment}]`;
-        }
-        return /^[A-Za-z_$][\w$]*$/.test(segment)
-            ? `${path}.${segment}`
-            : `${path}[${JSON.stringify(segment)}]`;
-    }, '$');
-}
-
-/** A subtree slice without the property name that introduced it. */
-function valueOfSubtree(text: string): string {
-    const match = text.match(/^"(?:[^"\\]|\\.)*":\s/);
-    return match ? text.slice(match[0].length) : text;
 }

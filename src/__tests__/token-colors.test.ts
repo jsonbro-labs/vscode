@@ -5,6 +5,7 @@
  * as arrays and as comma-separated strings, rules with no foreground, and
  * `editor.tokenColorCustomizations` layered on top.
  */
+import { parseJson } from '../webview/engine/engine';
 import { resolveSyntaxColors, type ThemeSource } from '../theme/token-colors';
 
 /** A theme source backed by files held in memory. */
@@ -28,7 +29,8 @@ function sourceOf(
         read: async location => {
             const file = files[location];
             return file === undefined ? null : JSON.stringify(file);
-        }
+        },
+        parse: parseJson
     };
 }
 
@@ -329,7 +331,8 @@ describe('resolveSyntaxColors', () => {
             customizations: undefined,
             locate: () => 'theme.json',
             resolve: (_from, relative) => relative,
-            read: async () => jsonc
+            read: async () => jsonc,
+            parse: parseJson
         });
 
         expect(colors.number).toBe('#b5cea8');

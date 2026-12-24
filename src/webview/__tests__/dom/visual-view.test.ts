@@ -5,9 +5,8 @@
  * produced -- so these drive it the way a user would.
  */
 import { Messenger } from '../../ui/messaging';
-import { PrettySink } from '../../engine/pretty-sink';
-import { parseInto } from '../../engine/recovering-parser';
-import { formatPath, VisualView } from '../../views/visual-view';
+import { formatText } from '../../engine/pretty-document';
+import { VisualView } from '../../views/visual-view';
 import { mountPanel } from './helpers/fixture';
 
 const SAMPLE = JSON.stringify({
@@ -19,7 +18,7 @@ const SAMPLE = JSON.stringify({
 });
 
 function show(view: VisualView, json = SAMPLE): void {
-    const { value, diagnostics } = parseInto(json, new PrettySink({ indent: 2 }));
+    const { doc: value, diagnostics } = formatText(json);
     view.setDocument(value, diagnostics);
 }
 
@@ -723,21 +722,31 @@ describe('editing beside the picture', () => {
     });
 });
 
-describe('formatPath', () => {
+describe('pathText', () => {
+    const { doc } = formatText(
+        JSON.stringify({
+            author: { first: 'Ada' },
+            rows: [0, 1, 2, { id: 7 }],
+            'a b': 1,
+            'with.dot': 2
+        })
+    );
+    const spelled = (path: string[]) => doc.pathText(doc.lineForPath(path));
+
     it('uses dots for names that need no quoting', () => {
-        expect(formatPath(['author', 'first'])).toBe('$.author.first');
+        expect(spelled(['author', 'first'])).toBe('$.author.first');
     });
 
     it('uses brackets for array positions', () => {
-        expect(formatPath(['rows', '3', 'id'])).toBe('$.rows[3].id');
+        expect(spelled(['rows', '3', 'id'])).toBe('$.rows[3].id');
     });
 
     it('quotes a name that is not an identifier', () => {
-        expect(formatPath(['a b'])).toBe('$["a b"]');
-        expect(formatPath(['with.dot'])).toBe('$["with.dot"]');
+        expect(spelled(['a b'])).toBe('$["a b"]');
+        expect(spelled(['with.dot'])).toBe('$["with.dot"]');
     });
 
     it('describes the root as itself', () => {
-        expect(formatPath([])).toBe('$');
+        expect(spelled([])).toBe('$');
     });
 });

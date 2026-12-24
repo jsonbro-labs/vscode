@@ -162,12 +162,18 @@ Sensible out of the box. Everything below is optional.
 
 </details>
 
+### The engine
+
+Reading, repairing, formatting, searching and comparing all happen in the [JSONBro core](https://github.com/jsonbro-labs/core), written in Rust and compiled to WebAssembly. It ships inside the extension, so there is nothing to install or turn on.
+
+To build the extension yourself you need Node.js, Rust with the `wasm32-unknown-unknown` target, and the `develop` branch of the core in a folder named `core` beside this one. Every script here builds the engine first.
+
 ---
 
 ## Good to know
 
 - **Requires VS Code 1.81 or newer.** No other dependencies, and nothing leaves your machine.
-- **Comparing is bounded.** A document of any size can be *displayed*, but comparing needs both sides in memory at once, which is what `jsonbro.diff.maxDocumentSize` guards.
+- **Comparing is bounded.** Documents of more than 100 MB can be *displayed*, as far as 4 GB of memory goes, but comparing needs both sides in memory at once, which is what `jsonbro.diff.maxDocumentSize` guards.
 - Found a bug or want something? [Open an issue](https://github.com/LucianCrainic/JSONBro/issues)—it's the fastest way to get it on the list.
 
 <br>

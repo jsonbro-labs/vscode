@@ -5,18 +5,9 @@
  * a worker cannot be started -- the panel should still work if the script
  * fails to load, just without the responsiveness.
  */
-import type { Diagnostic } from '../engine/diagnostics';
-import { LineTable } from '../engine/line-index';
-import { PrettySink, type PrettyDocument } from '../engine/pretty-sink';
-import { parseInto } from '../engine/recovering-parser';
-import { TextStore } from '../engine/text-store';
+import { Engine, engineModule } from '../engine/engine';
+import { adoptDocument, formatText, type FormatOutcome } from '../engine/pretty-document';
 import type { PanelToWorker, WorkerToPanel } from '../../shared/worker-messages';
-
-export interface FormatOutcome {
-    doc: PrettyDocument;
-    diagnostics: Diagnostic[];
-    sourceLength: number;
-}
 
 /** A formatting request without the id the client assigns to it. */
 type Request = Omit<Extract<PanelToWorker, { command: 'formatText' }>, 'id'>;
@@ -53,6 +44,14 @@ export class DocumentWorkerClient {
         return this.scriptUrl !== null && typeof Worker !== 'undefined';
     }
 
+    /**
+     * Starts the worker ahead of need, so that by the time there is a document
+     * the engine has been warmed up, here as well as there.
+     */
+    public prepare(): void {
+        void this.ensureWorker();
+    }
+
     public formatText(text: string, request: FormatRequest): Promise<FormatOutcome> {
         return this.send({ command: 'formatText', text, indent: request.indent }, request);
     }
@@ -84,7 +83,16 @@ export class DocumentWorkerClient {
         });
 
         worker.postMessage({ id, command: 'readStart', indent: request.indent } as PanelToWorker);
-        await this.streamTo(worker, id, response, request);
+        try {
+            await this.streamTo(worker, id, response, request);
+        } catch (error) {
+            // The worker may have failed too, and this error is the one to report.
+            outcome.catch(() => undefined);
+            // Or the worker would hold on to what did arrive.
+            this.pending.delete(id);
+            worker.postMessage({ id, command: 'readCancel' } as PanelToWorker);
+            throw error;
+        }
         worker.postMessage({ id, command: 'readEnd' } as PanelToWorker);
 
         return outcome;
@@ -134,7 +142,7 @@ export class DocumentWorkerClient {
         // No worker: do the work here rather than refusing outright. Only
         // reading a file has nowhere else to run, and that path never gets here.
         if (!worker) {
-            return formatHere(message.text, request.indent);
+            return formatText(message.text, request.indent);
         }
 
         const id = this.nextId++;
@@ -153,7 +161,13 @@ export class DocumentWorkerClient {
         }
 
         // One start, however many requests arrive while it is in flight.
-        this.starting ??= this.startWorker();
+        this.starting ??= this.startWorker().then(worker => {
+            if (!worker) {
+                // The next document may have more luck.
+                this.starting = null;
+            }
+            return worker;
+        });
         return this.starting;
     }
 
@@ -172,6 +186,8 @@ export class DocumentWorkerClient {
      * reading a file -- which has nowhere else to run -- reports an error.
      */
     private async startWorker(): Promise<Worker | null> {
+        let worker: Worker | null = null;
+        let blobUrl: string | null = null;
         try {
             const response = await fetch(this.scriptUrl as string);
             if (!response.ok) {
@@ -179,11 +195,18 @@ export class DocumentWorkerClient {
             }
 
             const source = await response.text();
-            const blobUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-            const worker = new Worker(blobUrl);
+            blobUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+            worker = new Worker(blobUrl);
 
             worker.addEventListener('message', event => this.receive(event.data));
             worker.addEventListener('error', event => this.failAll(event.message));
+
+            // Before the worker is handed to anyone, so that the engine is
+            // there when the first document arrives.
+            worker.postMessage({
+                command: 'loadEngine',
+                module: engineModule()
+            } as PanelToWorker);
 
             // Kept rather than revoked here: the script is fetched as the worker
             // starts, and revoking underneath that has been known to race.
@@ -192,7 +215,10 @@ export class DocumentWorkerClient {
             return worker;
         } catch (error) {
             console.error('Could not start the document worker:', error);
-            this.worker = null;
+            worker?.terminate();
+            if (blobUrl) {
+                URL.revokeObjectURL(blobUrl);
+            }
             return null;
         }
     }
@@ -221,14 +247,7 @@ export class DocumentWorkerClient {
 
             case 'done':
                 this.pending.delete(message.id);
-                entry.resolve({
-                    doc: {
-                        text: TextStore.fromChunks(message.chunks),
-                        lines: LineTable.deserialize(message.lines)
-                    },
-                    diagnostics: message.diagnostics,
-                    sourceLength: message.sourceLength
-                });
+                this.adopt(message).then(entry.resolve, entry.reject);
                 return;
 
             case 'failed':
@@ -236,6 +255,15 @@ export class DocumentWorkerClient {
                 entry.reject(new Error(message.message));
                 return;
         }
+    }
+
+    /** Moves a document the worker has finished into an engine on this side. */
+    private async adopt(
+        message: Extract<WorkerToPanel, { command: 'done' }>
+    ): Promise<FormatOutcome> {
+        const { handover, diagnostics, sourceLength } = message;
+        const engine = await Engine.prepare(engineModule());
+        return { doc: adoptDocument(engine, handover), diagnostics, sourceLength };
     }
 
     private failAll(reason: string): void {
@@ -250,10 +278,4 @@ export class DocumentWorkerClient {
         this.teardown();
         this.pending.clear();
     }
-}
-
-/** The same work, on this thread, for when no worker is available. */
-export function formatHere(text: string, indent: number): FormatOutcome {
-    const { value, diagnostics } = parseInto(text, new PrettySink({ indent }));
-    return { doc: value, diagnostics: [...diagnostics], sourceLength: text.length };
 }

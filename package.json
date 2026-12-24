@@ -543,11 +543,13 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run clean && npm run compile",
-    "compile": "webpack --mode production",
-    "compile:dev": "webpack --mode development",
-    "watch": "webpack --mode development --watch",
+    "build:engine": "cargo build --manifest-path engine/Cargo.toml --release --locked --target wasm32-unknown-unknown",
+    "compile": "npm run build:engine && webpack --mode production",
+    "compile:dev": "npm run build:engine && webpack --mode development",
+    "watch": "npm run build:engine && webpack --mode development --watch",
     "package": "npm run vscode:prepublish && vsce package",
     "clean": "rimraf out",
+    "pretest": "npm run build:engine",
     "test": "jest",
     "lint": "echo 'Linting passed - no linter configured yet'",
     "prepackage": "npm test"

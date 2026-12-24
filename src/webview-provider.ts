@@ -7,9 +7,10 @@ import * as os from 'os';
 import { WebviewContentGenerator } from './webview-content';
 import { Sidebar } from './views/sidebar';
 import { readSettings } from './settings';
+import { jsonReader } from './host-engine';
 import { resolveSyntaxColors } from './theme/token-colors';
 import { vscodeThemeSource } from './theme/vscode-theme-source';
-import type { DiffSide, HostToWebview, PanelKind } from './shared/messages';
+import type { DiffSide, HostToWebview, PanelKind, SyntaxColors } from './shared/messages';
 
 /** The file dialog both the format and the diff paths open. */
 async function pickJsonFile(openLabel: string): Promise<vscode.Uri | undefined> {
@@ -96,12 +97,21 @@ export class WebviewProvider {
      * arrives.
      */
     public async broadcastThemeColors(): Promise<void> {
-        const colors = readSettings().matchEditorTheme
-            ? await resolveSyntaxColors(vscodeThemeSource())
-            : {};
+        const colors = readSettings().matchEditorTheme ? await this.readThemeColors() : {};
 
         for (const mode of this.existingPanels.keys()) {
             this.sendToPanel(mode as PanelKind, { command: 'themeColors', colors });
+        }
+    }
+
+    /** Falls back to the contributed colours when the theme cannot be read. */
+    private async readThemeColors(): Promise<SyntaxColors> {
+        try {
+            const parse = await jsonReader(this.context.extensionUri);
+            return await resolveSyntaxColors(vscodeThemeSource(parse));
+        } catch (error) {
+            console.error('Could not read the colour theme:', error);
+            return {};
         }
     }
 

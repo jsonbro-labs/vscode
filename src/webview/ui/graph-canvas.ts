@@ -18,9 +18,8 @@ import {
     type GraphLayout,
     type GraphNode
 } from '../engine/graph-layout';
-import { nodeAt, type NodeView } from '../engine/node-view';
-import type { FoldState } from '../engine/line-index';
-import type { PrettyDocument } from '../engine/pretty-sink';
+import type { FoldState } from '../engine/folds';
+import type { NodeView, PrettyDocument } from '../engine/pretty-document';
 import { escapeHtml, on } from './dom';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -115,7 +114,7 @@ export class GraphCanvas {
         if (this.moved || !this.doc || !this.folds) {
             return;
         }
-        this.fit(layoutGraph(this.doc, this.folds));
+        this.fit(layoutGraph(this.folds));
     }
 
     public setDocument(doc: PrettyDocument | null, folds: FoldState | null): void {
@@ -178,7 +177,7 @@ export class GraphCanvas {
             return;
         }
 
-        const layout = layoutGraph(this.doc, this.folds);
+        const layout = layoutGraph(this.folds);
         this.scene.innerHTML = this.markup(layout);
 
         // Until the reader takes control of the view, every redraw re-fits:
@@ -252,7 +251,7 @@ export class GraphCanvas {
 
     private nodeMarkup(node: GraphNode): string {
         const doc = this.doc as PrettyDocument;
-        const view = nodeAt(doc, node.line);
+        const view = doc.nodeAt(node.line);
 
         const name = labelOf(view);
         const label = clip(name, KEY_BUDGET);

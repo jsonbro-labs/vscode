@@ -8,13 +8,15 @@
 import * as vscode from 'vscode';
 import { isRecord, type ThemeSource } from './token-colors';
 
-export function vscodeThemeSource(): ThemeSource {
+/** `parse` has to tolerate comments and trailing commas. */
+export function vscodeThemeSource(parse: ThemeSource['parse']): ThemeSource {
     const config = vscode.workspace.getConfiguration();
 
     return {
         label: config.get<string>('workbench.colorTheme'),
         customizations: config.get<Record<string, unknown>>('editor.tokenColorCustomizations'),
         locate: locateTheme,
+        parse,
         resolve: (from, relative) =>
             vscode.Uri.joinPath(vscode.Uri.parse(from), '..', relative).toString(),
         read: async location => {

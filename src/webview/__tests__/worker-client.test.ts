@@ -15,6 +15,7 @@
  * scope, so nothing answers. The document does the reading and hands the bytes
  * over a chunk at a time.
  */
+import { Engine, engineModule } from '../engine/engine';
 import { DocumentWorkerClient } from '../worker/client';
 
 /** Stands in for the real thing, recording what it was constructed with. */
@@ -163,10 +164,10 @@ describe('reading a file', () => {
         const pending = client.formatUrl(FILE_URL, { indent: 4 });
         await settled();
 
-        expect(workers[0].commands).toEqual(['readStart', 'readChunk', 'readEnd']);
-        expect(workers[0].posted[0]).toEqual({ id: 1, command: 'readStart', indent: 4 });
+        expect(workers[0].commands).toEqual(['loadEngine', 'readStart', 'readChunk', 'readEnd']);
+        expect(workers[0].posted[1]).toEqual({ id: 1, command: 'readStart', indent: 4 });
         // The bytes move rather than copy.
-        expect(workers[0].transferred[1]).toHaveLength(1);
+        expect(workers[0].transferred[2]).toHaveLength(1);
 
         workers[0].reply({ command: 'failed', id: 1, message: 'enough' });
         await expect(pending).rejects.toThrow('enough');
@@ -193,7 +194,13 @@ describe('reading a file', () => {
         const pending = client.formatUrl(FILE_URL, { indent: 2 });
         await settled();
 
-        expect(workers[0].commands).toEqual(['readStart', 'readChunk', 'readChunk', 'readEnd']);
+        expect(workers[0].commands).toEqual([
+            'loadEngine',
+            'readStart',
+            'readChunk',
+            'readChunk',
+            'readEnd'
+        ]);
 
         workers[0].reply({ command: 'failed', id: 1, message: 'enough' });
         await expect(pending).rejects.toThrow('enough');
@@ -212,6 +219,56 @@ describe('reading a file', () => {
     });
 });
 
+describe('when something fails once', () => {
+    it('starts the worker for the next document instead', async () => {
+        jest.spyOn(console, 'error').mockImplementation(() => undefined);
+        const works = globalThis.fetch;
+        (globalThis as Record<string, unknown>).fetch = jest.fn(async () => {
+            throw new Error('offline');
+        });
+        const client = new DocumentWorkerClient(SCRIPT_URL);
+        client.prepare();
+        await settled();
+        expect(workers).toHaveLength(0);
+
+        globalThis.fetch = works;
+        const pending = client.formatUrl(FILE_URL, { indent: 2 });
+        await settled();
+        expect(workers[0].commands).toEqual(['loadEngine', 'readStart', 'readChunk', 'readEnd']);
+
+        workers[0].reply({ command: 'failed', id: 1, message: 'enough' });
+        await expect(pending).rejects.toThrow('enough');
+        client.dispose();
+    });
+
+    it('has the worker forget a file that could not be read to the end', async () => {
+        let reads = 0;
+        fileResponse = {
+            ok: true,
+            status: 200,
+            body: {
+                getReader: () => ({
+                    read: async () => {
+                        if (reads++ > 0) {
+                            throw new Error('connection lost');
+                        }
+                        return { done: false, value: bytesOf('[1,') };
+                    }
+                })
+            }
+        };
+        const client = new DocumentWorkerClient(SCRIPT_URL);
+        await expect(client.formatUrl(FILE_URL, { indent: 2 })).rejects.toThrow('connection lost');
+        expect(workers[0].commands).toEqual([
+            'loadEngine',
+            'readStart',
+            'readChunk',
+            'readCancel'
+        ]);
+        client.dispose();
+    });
+});
+
 describe('when the worker cannot be started at all', () => {
     beforeEach(() => {
         (globalThis as Record<string, unknown>).fetch = jest.fn(async () => {
@@ -225,7 +282,7 @@ describe('when the worker cannot be started at all', () => {
 
         const outcome = await client.formatText('{"a":1}', { indent: 2 });
 
-        expect(outcome.doc.text.toString()).toContain('"a": 1');
+        expect(outcome.doc.toString()).toContain('"a": 1');
         expect(outcome.sourceLength).toBe(7);
         client.dispose();
     });
@@ -236,6 +293,66 @@ describe('when the worker cannot be started at all', () => {
         await expect(client.formatUrl(FILE_URL, { indent: 2 })).rejects.toThrow(
             'Reading a file needs a worker, which could not be started.'
         );
+        client.dispose();
+    });
+});
+
+describe('the engine', () => {
+    /** What the worker would answer with. */
+    const done = (id: number, text: string) => {
+        const engine = Engine.start(engineModule());
+        engine.pushText(text);
+        const doc = engine.attempt('format_document', 2, 0);
+        return {
+            id,
+            command: 'done',
+            handover: engine.handOver(doc),
+            diagnostics: [],
+            sourceLength: text.length
+        };
+    };
+
+    it('reaches the worker once, ahead of the first document', async () => {
+        const client = new DocumentWorkerClient(SCRIPT_URL);
+        const first = client.formatText('[1]', { indent: 2 });
+        const second = client.formatText('[2]', { indent: 2 });
+        await settled();
+
+        expect(workers[0].commands).toEqual(['loadEngine', 'formatText', 'formatText']);
+        // The panel's own, so that what one warms up is fast for both.
+        expect(workers[0].posted[0].module).toBe(engineModule());
+
+        workers[0].reply(done(1, '[1]'));
+        workers[0].reply(done(2, '[2]'));
+        expect((await first).doc.toString()).toBe('[\n  1\n]');
+        expect((await second).doc.toString()).toBe('[\n  2\n]');
+        client.dispose();
+    });
+
+    it('can be made ready before there is a document', async () => {
+        const client = new DocumentWorkerClient(SCRIPT_URL);
+        client.prepare();
+        await settled();
+        expect(workers[0].commands).toEqual(['loadEngine']);
+
+        const pending = client.formatText('1', { indent: 2 });
+        await settled();
+        expect(workers).toHaveLength(1);
+        expect(workers[0].commands).toEqual(['loadEngine', 'formatText']);
+        workers[0].reply(done(1, '1'));
+        await pending;
+        client.dispose();
+    });
+
+    it('refuses a document that was damaged on the way', async () => {
+        const client = new DocumentWorkerClient(SCRIPT_URL);
+        const pending = client.formatText('[1]', { indent: 2 });
+        await settled();
+
+        const answer = done(1, '[1]');
+        answer.handover.rows[0] = 99;
+        workers[0].reply(answer);
+        await expect(pending).rejects.toThrow();
         client.dispose();
     });
 });

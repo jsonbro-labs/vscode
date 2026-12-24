@@ -93,12 +93,14 @@ export class Shell {
             this.find.refresh();
         };
 
+        this.formatView.onFailure = status => this.visualView.showFailure(status);
+
         // Editing in the visual view rebuilds through the format view, since
         // that is what owns parsing; the picture renders what it produces.
         // Not recorded in history: a rebuild happens on every pause in typing,
         // and the documents on the way to the one they meant are not worth
         // keeping.
-        this.visualView.onRebuildRequested = () => this.formatView.format(false);
+        this.visualView.onRebuildRequested = () => this.formatView.refresh(false);
 
         this.find = new FindWidget({
             ensureSearchable: () => this.searchTarget().ensureSearchable(),
@@ -315,10 +317,10 @@ export class Shell {
 
     private runAction(): void {
         if (this.mode === 'format') {
-            this.formatView.format();
+            this.formatView.refresh();
         } else if (this.mode === 'visual') {
             // Same action as Format: one parse feeds both renderers.
-            this.formatView.format();
+            this.formatView.refresh();
         } else {
             this.diffView.compare();
         }

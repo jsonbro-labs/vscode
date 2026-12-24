@@ -11,11 +11,11 @@
  * answers questions about what is on screen; deciding what to show is the
  * caller's business.
  */
-import { FoldState, type FoldStateOptions } from '../engine/line-index';
+import { FoldState } from '../engine/folds';
+import type { PrettyDocument } from '../engine/pretty-document';
 import { JSONFormatter } from '../formatter';
 import { delegate } from './dom';
 import { VirtualList } from './virtual-list';
-import type { PrettyDocument } from '../engine/pretty-sink';
 
 /** A range within a line to mark, used for search hits. */
 export interface LineMark {
@@ -47,8 +47,8 @@ export interface DocumentPaneOptions {
      * supplies its own so it can render the same document as nodes.
      */
     renderRow?: (context: RowContext) => string;
-    /** Lines the fold state should never show, e.g. closing brackets. */
-    alwaysHidden?: FoldStateOptions['alwaysHidden'];
+    /** Leaves out the lines that only close a container, as a tree does. */
+    hideClosers?: boolean;
 }
 
 export class DocumentPane {
@@ -89,15 +89,14 @@ export class DocumentPane {
     }
 
     public get lineCount(): number {
-        return this.doc?.lines.lineCount ?? 0;
+        return this.doc?.lineCount ?? 0;
     }
 
     /** Replaces what the pane shows. Passing null empties it. */
     public setDocument(doc: PrettyDocument | null): void {
+        this.folds?.release();
         this.doc = doc;
-        this.folds = doc
-            ? new FoldState(doc.lines, { alwaysHidden: this.options.alwaysHidden })
-            : null;
+        this.folds = doc ? new FoldState(doc, { hideClosers: this.options.hideClosers }) : null;
         this.highlighted = -1;
         this.ensureList().refresh();
     }
@@ -108,16 +107,12 @@ export class DocumentPane {
 
     /** The whole document as text, for copying or saving. */
     public text(): string | null {
-        return this.doc ? this.doc.text.toString() : null;
+        return this.doc?.toString() ?? null;
     }
 
     /** The text of one line, without its trailing newline. */
     public lineText(line: number): string {
-        if (!this.doc) {
-            return '';
-        }
-        const { text, lines } = this.doc;
-        return text.slice(lines.start(line), lines.end(line, text.length));
+        return this.doc?.lineText(line) ?? '';
     }
 
     // ---------------------------------------------------------------- folding
@@ -239,18 +234,17 @@ export class DocumentPane {
         }
 
         const showLineNumbers = this.options.showLineNumbers?.() ?? true;
-        const total = doc.text.length;
         const out: string[] = [];
 
         for (let row = from; row < to; row++) {
             const line = folds.lineAt(row);
-            if (line >= doc.lines.lineCount) {
+            if (line < 0) {
                 break;
             }
 
             const context: RowContext = {
                 line,
-                foldable: doc.lines.isFoldable(line),
+                foldable: doc.isFoldable(line),
                 collapsed: folds.isCollapsed(line),
                 selected: line === this.highlighted,
                 marks: this.options.marksOn?.(line)
@@ -259,17 +253,15 @@ export class DocumentPane {
             out.push(
                 this.options.renderRow
                     ? this.options.renderRow(context)
-                    : JSONFormatter.renderLine(
-                          doc.text.slice(doc.lines.start(line), doc.lines.end(line, total)),
-                          {
-                              lineNumber: line + 1,
-                              foldable: context.foldable,
-                              collapsed: context.collapsed,
-                              showLineNumbers,
-                              highlighted: context.selected,
-                              matches: context.marks
-                          }
-                      )
+                    : JSONFormatter.renderLine(doc.lineText(line), {
+                          lineNumber: line + 1,
+                          spans: doc.lineSpans(line),
+                          foldable: context.foldable,
+                          collapsed: context.collapsed,
+                          showLineNumbers,
+                          highlighted: context.selected,
+                          matches: context.marks
+                      })
             );
         }
 
@@ -283,5 +275,8 @@ export class DocumentPane {
         this.teardown.length = 0;
         this.list?.dispose();
         this.list = null;
+        this.folds?.release();
+        this.folds = null;
+        this.doc = null;
     }
 }

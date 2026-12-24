@@ -4,7 +4,7 @@
  * Imported by both bundles, so it must stay free of any DOM or node API.
  */
 import type { Diagnostic } from '../webview/engine/diagnostics';
-import type { SerializedLines } from '../webview/engine/line-index';
+import type { Handover } from '../webview/engine/engine';
 
 /**
  * Work the panel asks the worker to do.
@@ -18,11 +18,18 @@ import type { SerializedLines } from '../webview/engine/line-index';
  * the panel's thread.
  */
 export type PanelToWorker =
+    /**
+     * The engine, already compiled. Sent once, before any document. It is the
+     * very module the panel runs, so what one warms up is fast for both.
+     */
+    | { command: 'loadEngine'; module: WebAssembly.Module }
     | { id: number; command: 'formatText'; text: string; indent: number }
     /** Opens a read; chunks follow until readEnd closes it. */
     | { id: number; command: 'readStart'; indent: number }
     | { id: number; command: 'readChunk'; bytes: ArrayBuffer }
-    | { id: number; command: 'readEnd' };
+    | { id: number; command: 'readEnd' }
+    /** The rest of the file could not be read. */
+    | { id: number; command: 'readCancel' };
 
 /** What the worker sends back. */
 export type WorkerToPanel =
@@ -30,12 +37,8 @@ export type WorkerToPanel =
     | {
           id: number;
           command: 'done';
-          chunks: string[];
-          /**
-           * Restated from the index itself rather than spelled out here, so
-           * adding a column cannot leave the two definitions disagreeing.
-           */
-          lines: SerializedLines;
+          /** The document, for an engine on the panel's side to take in. */
+          handover: Handover;
           diagnostics: Diagnostic[];
           /** Length of the *source*, for reporting size. */
           sourceLength: number;

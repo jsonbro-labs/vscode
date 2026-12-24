@@ -1,117 +1,111 @@
 /**
- * Formats a document off the UI thread.
+ * Formats documents too large to format on the panel's thread.
  *
- * Parsing and pretty-printing a few megabytes takes a few hundred
- * milliseconds; a few hundred megabytes takes long enough that doing it on the
- * panel's own thread would lock the window for the duration. Here it costs the
- * panel nothing but the wait.
- *
- * A file is decoded and assembled here too, from the bytes the panel reads and
- * hands over. The panel has to do the reading -- see PanelToWorker -- but it
- * passes one chunk at a time, so the whole text exists only on this side.
+ * The heavy part -- reading, repairing and writing out -- happens here. The
+ * finished document is then handed to an engine in the panel, which is where
+ * the views ask it for rows.
  */
-import { PrettySink } from '../engine/pretty-sink';
-import { parseInto } from '../engine/recovering-parser';
-import { TextStore } from '../engine/text-store';
+import { Engine } from '../engine/engine';
+import { finishFormat } from '../engine/pretty-document';
 import type { PanelToWorker, WorkerToPanel } from '../../shared/worker-messages';
+import { warmEngine } from './warm-engine';
 
-/**
- * The worker's own global.
- *
- * Typed narrowly here because the webview tsconfig uses the `dom` library, not
- * `webworker`, and the two disagree about what `self` is.
- */
+/** Just what is used, since the webview is compiled for `dom` and not `webworker`. */
 declare const self: {
     addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
     postMessage(message: unknown, transfer?: Transferable[]): void;
 };
 
-/** A read in progress, between readStart and readEnd. */
+/**
+ * A document on its way in, with an engine to itself: WebAssembly memory only
+ * ever grows, and dropping the instance is the one way to give it back.
+ */
 interface Incoming {
+    engine: Engine;
     indent: number;
-    store: TextStore;
-    decoder: TextDecoder;
+    bytes: number;
 }
 
 const reads = new Map<number, Incoming>();
 
+let compiled: WebAssembly.Module | null = null;
+
 self.addEventListener('message', event => {
-    handle(event.data as PanelToWorker);
+    const message = event.data as PanelToWorker;
+    try {
+        handle(message);
+    } catch (error) {
+        if (message.command !== 'loadEngine') {
+            reads.delete(message.id);
+            post({ id: message.id, command: 'failed', message: describe(error) });
+        }
+    }
 });
 
 function handle(message: PanelToWorker): void {
     switch (message.command) {
+        case 'loadEngine':
+            compiled = message.module;
+            warmEngine(compiled);
+            return;
+
+        case 'formatText': {
+            const engine = startEngine();
+            engine.pushText(message.text);
+            format(message.id, engine, message.indent, false, message.text.length);
+            return;
+        }
+
         case 'readStart':
-            reads.set(message.id, {
-                indent: message.indent,
-                store: new TextStore(),
-                // Decoded as it arrives so the text is never held twice, and
-                // `stream: true` holds back a partial character at a chunk
-                // boundary rather than emitting a replacement for it.
-                decoder: new TextDecoder('utf-8')
-            });
+            reads.set(message.id, { engine: startEngine(), indent: message.indent, bytes: 0 });
             return;
 
         case 'readChunk': {
+            // Decoded as it arrives, so that is done by the time the last of it is.
             const read = reads.get(message.id);
-            read?.store.append(read.decoder.decode(new Uint8Array(message.bytes), { stream: true }));
+            read?.engine.pushBytes(new Uint8Array(message.bytes));
+            if (read) {
+                read.bytes += message.bytes.byteLength;
+            }
             return;
         }
+
+        case 'readCancel':
+            reads.delete(message.id);
+            return;
 
         case 'readEnd': {
             const read = reads.get(message.id);
-            if (!read) {
-                return;
+            if (read) {
+                reads.delete(message.id);
+                format(message.id, read.engine, read.indent, true, read.bytes);
             }
-            reads.delete(message.id);
-            read.store.append(read.decoder.decode());
-            read.store.seal();
-            format(message.id, read.store, read.indent);
             return;
         }
-
-        case 'formatText':
-            format(message.id, TextStore.from(message.text), message.indent);
-            return;
     }
 }
 
-function format(id: number, source: TextStore, indent: number): void {
-    try {
-        post({ id, command: 'progress', stage: 'formatting', bytes: source.length });
-
-        const { value, diagnostics } = parseInto(source, new PrettySink({ indent }));
-        const lines = value.lines.serialize();
-
-        post(
-            {
-                id,
-                command: 'done',
-                chunks: value.text.toChunks(),
-                lines,
-                diagnostics: [...diagnostics],
-                sourceLength: source.length
-            },
-            // The index columns move rather than copy; the text cannot,
-            // since strings are not transferable.
-            [
-                lines.starts.buffer,
-                lines.depths.buffer,
-                lines.foldEnds.buffer,
-                lines.kinds.buffer,
-                lines.childCounts.buffer,
-                lines.keyStarts.buffer,
-                lines.keyLengths.buffer,
-                lines.ordinals.buffer
-            ]
-        );
-    } catch (error) {
-        post({
-            id,
-            command: 'failed',
-            message: error instanceof Error ? error.message : 'Could not read the document'
-        });
+function startEngine(): Engine {
+    if (!compiled) {
+        throw new Error('The JSON engine has not been loaded.');
     }
+    return Engine.start(compiled);
+}
+
+function format(id: number, engine: Engine, indent: number, file: boolean, size: number): void {
+    post({ id, command: 'progress', stage: 'formatting', bytes: size });
+
+    const doc = engine.attempt('format_document', indent, file ? 1 : 0);
+    const { diagnostics, sourceLength } = finishFormat(engine, doc);
+    const handover = engine.handOver(doc);
+    post({ id, command: 'done', handover, diagnostics, sourceLength }, [
+        handover.text.buffer,
+        handover.rows.buffer
+    ]);
+}
+
+function describe(error: unknown): string {
+    return error instanceof Error ? error.message : 'Could not read the document';
 }
 
 function post(message: WorkerToPanel, transfer: Transferable[] = []): void {
