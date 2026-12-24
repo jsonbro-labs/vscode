@@ -52,7 +52,7 @@ JSONBro **repairs it, shows you what it repaired, and gets out of the way.**
      shot means committing it and repointing the pin at the new commit.
      A recording belongs here eventually — paste, ⌘⏎, click a repair, ⌘F. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/LucianCrainic/JSONBro/b31c61e46853c5625d71e09989a4b870440ee21f/images/format.png" alt="Formatting a broken JSON document and reviewing the repairs" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/format.png" alt="Formatting a broken JSON document and reviewing the repairs" width="100%">
 </p>
 
 Paste on the left, read on the right. Folding, line numbers, and a find bar that can search **keys only**, **values only**, or both. Anything that had to be repaired is listed above the output—click a repair to jump to the line it came from.
@@ -65,12 +65,12 @@ The same document drawn instead of written—as an indented **tree** or as a **g
      keys and values in either shot stop being readable. A recording is what
      shows the switch between them, the drag and the zoom, and copying a path. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/LucianCrainic/JSONBro/9007baed87275aa72b91aa18147c4f74faa97881/images/visual.png" alt="A document drawn as a collapsible tree, beside its formatted source" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/visual.png" alt="A document drawn as a collapsible tree, beside its formatted source" width="100%">
   <br><sub><em>Tree, beside the source it was built from</em></sub>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/LucianCrainic/JSONBro/9007baed87275aa72b91aa18147c4f74faa97881/images/graph.png" alt="The same document drawn as a graph of boxes and links, with the pane maximised" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/graph.png" alt="The same document drawn as a graph of boxes and links, with the pane maximised" width="100%">
   <br><sub><em>The same document as a graph, with the pane maximised</em></sub>
 </p>
 
@@ -79,7 +79,7 @@ The same document drawn instead of written—as an indented **tree** or as a **g
 <!-- A recording would add what a still cannot: clicking a change to light it
      up in both panes, applying one, then saving the result. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/LucianCrainic/JSONBro/b31c61e46853c5625d71e09989a4b870440ee21f/images/diff.png" alt="Comparing two JSON documents, with every change listed by path" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/diff.png" alt="Comparing two JSON documents, with every change listed by path" width="100%">
 </p>
 
 A real structural comparison, not a line diff: reordered keys are not changes, and array elements are matched by content rather than by position. Click any change to see exactly where it lives **in both panes**. Apply the ones you want to the original, then save the result.
@@ -91,7 +91,7 @@ A real structural comparison, not a line diff: reordered keys are not changes, a
 <!-- Still shows the four sections; re-opening a history entry, pinning one and
      deleting several at once are all movement, and want a recording. -->
 <p align="center">
-  <img src="https://raw.githubusercontent.com/LucianCrainic/JSONBro/b31c61e46853c5625d71e09989a4b870440ee21f/images/sidebar.png" alt="The JSONBro sidebar: quick actions, recent files and both histories" width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/f13d5d222d12c5fe0625b4551ffa9ac7401f3cbe/images/sidebar.png" alt="The JSONBro sidebar: quick actions, recent files and both histories" width="100%">
 </p>
 
 - **Right-click any `.json`, `.jsonl`, `.ndjson` or `.txt`** in the Explorer to open it, or send it to either side of a diff. Select two and compare them in one step.
