@@ -12,7 +12,6 @@ examples/**
 .gitattributes
 tsconfig*.json
 jest.config.js
-jest.rust.config.js
 webpack.config.js
 .eslintrc.json
 

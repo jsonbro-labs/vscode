@@ -1,5 +1,5 @@
 # The Rust engine as a WebAssembly module for the document worker.
-# Built by `npm run build:engine`. The core is read from the sibling checkout.
+# Built by `npm run build:engine`.
 [package]
 name = "jsonbro-engine"
 version = "0.0.0"
@@ -12,7 +12,12 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-jsonbro-core = { path = "../../core/crates/jsonbro-core" }
+# One commit of the core, so that a release can be built again and stay the same. To try
+# changes to a core checked out beside this repository, build with
+#   cargo build --manifest-path engine/Cargo.toml --release --target wasm32-unknown-unknown \
+#     --config 'patch."https://github.com/jsonbro-labs/core".jsonbro-core.path="../core/crates/jsonbro-core"'
+# which also changes Cargo.lock: put that back afterwards.
+jsonbro-core = { git = "https://github.com/jsonbro-labs/core", rev = "f32fda27847fb17ba44aa191bd58cf2e08730dae" }
 
 [profile.release]
 lto = true

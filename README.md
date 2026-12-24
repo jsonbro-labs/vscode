@@ -1,9 +1,8 @@
-<!-- BEFORE RELEASE: pin this banner to the commit that adds it, as
-     https://raw.githubusercontent.com/LucianCrainic/JSONBro/<commit>/images/banner.png
-     The Marketplace will not resolve the relative path used here.
+<!-- Pinned by commit, because the Marketplace does not resolve a relative path. A new
+     banner has to be committed first, and then this pointed at that commit.
      Its source is images/banner.svg. -->
 <p align="center">
-  <img src="images/banner.png" alt="JSONBro for Visual Studio Code. Format it. Picture it. Compare it. A broken line of JSON, repaired, formatted and drawn as a graph." width="100%">
+  <img src="https://raw.githubusercontent.com/jsonbro-labs/JSONBro/03ba9953115ef96c6d26a7a3c27caebfe17737c8/images/banner.png" alt="JSONBro for Visual Studio Code. Format it. Picture it. Compare it. A broken line of JSON, repaired, formatted and drawn as a graph." width="100%">
 </p>
 
 <h1 align="center">JSONBro for Visual Studio Code</h1>
@@ -166,7 +165,7 @@ Sensible out of the box. Everything below is optional.
 
 Reading, repairing, formatting, searching and comparing all happen in the [JSONBro core](https://github.com/jsonbro-labs/core), written in Rust and compiled to WebAssembly. It ships inside the extension, so there is nothing to install or turn on.
 
-To build the extension yourself you need Node.js, Rust with the `wasm32-unknown-unknown` target, and the `develop` branch of the core in a folder named `core` beside this one. Every script here builds the engine first.
+To build the extension yourself you need Node.js and Rust with the `wasm32-unknown-unknown` target. Every script here builds the engine first, from the commit of the core named in `engine/Cargo.toml`.
 
 ---
 

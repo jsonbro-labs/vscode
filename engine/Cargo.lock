@@ -5,6 +5,7 @@ version = 4
 [[package]]
 name = "jsonbro-core"
 version = "0.1.0"
+source = "git+https://github.com/jsonbro-labs/core?rev=f32fda27847fb17ba44aa191bd58cf2e08730dae#f32fda27847fb17ba44aa191bd58cf2e08730dae"
 dependencies = [
  "ryu-js",
  "serde",
