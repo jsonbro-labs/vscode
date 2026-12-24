@@ -181,5 +181,5 @@ To build the extension yourself you need Node.js and Rust with the `wasm32-unkno
   <a href="https://github.com/jsonbro-labs/vscode">Source</a> ·
   <a href="https://github.com/jsonbro-labs/vscode/releases">Releases</a> ·
   <a href="https://github.com/jsonbro-labs/vscode/issues">Issues</a> ·
-  <a href="https://github.com/jsonbro-labs/vscode/blob/main/LICENSE">MIT</a>
+  <a href="https://github.com/jsonbro-labs/vscode/blob/develop/LICENSE">MIT</a>
 </p>
