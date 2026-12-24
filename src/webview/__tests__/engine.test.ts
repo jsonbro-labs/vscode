@@ -129,6 +129,24 @@ describe('what is left behind', () => {
     });
 });
 
+describe('numbers that JavaScript rounds', () => {
+    it('keep their digits when formatted, compared and applied', () => {
+        const text = '[12345678901234567890,0.1000000000000000055,1e400,-1e-400]';
+        const { doc, diagnostics } = formatText(text);
+        expect(doc.toString().replace(/\s/g, '')).toBe(text);
+        expect(diagnostics).toEqual([]);
+
+        const comparison = new Comparison('[9007199254740992,1.0]', '[9007199254740993,1]');
+        const [change, ...others] = comparison.changes;
+        expect(others).toEqual([]);
+        // Text comes in place of a value, and only where it is needed.
+        expect(change).toMatchObject({ oldValue: 9007199254740992, newText: '9007199254740993' });
+        expect(change).not.toHaveProperty('oldText');
+        expect(change).not.toHaveProperty('newValue');
+        expect(comparison.apply([0])).toBe('[\n  9007199254740993,\n  1\n]');
+    });
+});
+
 describe('a comparison too large to list', () => {
     it('is refused, and the next one is not affected', () => {
         const name = 'n'.repeat(1_000_000);

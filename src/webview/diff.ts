@@ -54,11 +54,13 @@ export class JSONDiff {
             `data-state="pending"`,
             `data-diff-path="${this.escapeHtml(JSON.stringify(diff.path))}"`
         ];
-        if (diff.newValue !== undefined) {
-            attrs.push(`data-diff-value="${this.escapeHtml(JSON.stringify(diff.newValue))}"`);
+        const newText = diff.newText ?? JSON.stringify(diff.newValue);
+        if (newText !== undefined) {
+            attrs.push(`data-diff-value="${this.escapeHtml(newText)}"`);
         }
-        if (diff.oldValue !== undefined) {
-            attrs.push(`data-diff-old-value="${this.escapeHtml(JSON.stringify(diff.oldValue))}"`);
+        const oldText = diff.oldText ?? JSON.stringify(diff.oldValue);
+        if (oldText !== undefined) {
+            attrs.push(`data-diff-old-value="${this.escapeHtml(oldText)}"`);
         }
         // Carried through the DOM because the view reads changes back off it
         // when applying them, and both are needed to target the right slot.
@@ -120,8 +122,8 @@ export class JSONDiff {
 
     /** The old and/or new value carried by a change. */
     private static renderChange(diff: DiffResult): string {
-        const oldValue = `<span class="diff-value old-value">${this.formatValue(diff.oldValue)}</span>`;
-        const newValue = `<span class="diff-value new-value">${this.formatValue(diff.newValue)}</span>`;
+        const oldValue = `<span class="diff-value old-value">${this.formatValue(diff.oldValue, diff.oldText)}</span>`;
+        const newValue = `<span class="diff-value new-value">${this.formatValue(diff.newValue, diff.newText)}</span>`;
 
         switch (diff.type) {
             case 'added':
@@ -134,15 +136,20 @@ export class JSONDiff {
     }
 
     /**
-     * Formats a value for display in diff
+     * Formats a value for display in diff, or the text there is instead of one
+     * that JavaScript would round.
      */
-    private static formatValue(value: any, isExpanded = false): string {
+    private static formatValue(value: any, text?: string): string {
+        if (text !== undefined) {
+            // Good enough for telling what it is and counting what it holds.
+            value = JSON.parse(text);
+        }
         if (value === null) return 'null';
         if (value === undefined) return 'undefined';
         if (typeof value === 'string') {
             const escaped = this.escapeHtml(value);
             // Truncate long strings for compact display
-            if (!isExpanded && escaped.length > 60) {
+            if (escaped.length > 60) {
                 const fullValue = this.escapeHtml(JSON.stringify(value));
                 return `<span class="expandable-value" data-full="${fullValue}" data-tip="Click to expand">"${escaped.substring(0, 57)}..."</span>`;
             }
@@ -150,13 +157,13 @@ export class JSONDiff {
         }
         if (typeof value === 'object') {
             try {
-                const jsonStr = JSON.stringify(value);
+                const jsonStr = text ?? JSON.stringify(value);
                 // For compact display, use single line for small objects
-                if (jsonStr.length <= 80 || isExpanded) {
+                if (jsonStr.length <= 80) {
                     return this.escapeHtml(jsonStr);
                 }
                 // For larger objects, show a summary
-                const fullValue = this.escapeHtml(JSON.stringify(value, null, 2));
+                const fullValue = this.escapeHtml(text ?? JSON.stringify(value, null, 2));
                 if (Array.isArray(value)) {
                     return `<span class="expandable-value" data-full="${fullValue}" data-tip="Click to expand">[Array with ${value.length} items]</span>`;
                 } else {
@@ -167,7 +174,11 @@ export class JSONDiff {
                 return '[Object]';
             }
         }
-        return String(value);
+        const digits = this.escapeHtml(text ?? String(value));
+        if (digits.length > 60) {
+            return `<span class="expandable-value" data-full="${digits}" data-tip="Click to expand">${digits.substring(0, 57)}...</span>`;
+        }
+        return digits;
     }
 
     /**

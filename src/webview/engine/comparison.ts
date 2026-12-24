@@ -23,10 +23,16 @@ export interface DiffResult {
     path: string[];
     /** Parallel to `path`. */
     kinds: PathSegmentKind[];
-    /** Absent for something added. */
+    /** Absent for something added, or if there is `oldText` instead. */
     oldValue?: unknown;
-    /** Absent for something removed. */
+    /** Absent for something removed, or if there is `newText` instead. */
     newValue?: unknown;
+    /**
+     * In place of a value with a number that JavaScript would round, as it does
+     * a long identifier: its JSON, on several lines if it is longer than 80.
+     */
+    oldText?: string;
+    newText?: string;
     /**
      * For an element added to an array: the position in the *old* array it
      * belongs before. `path` carries the position in the new array, which is

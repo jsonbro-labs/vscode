@@ -17,7 +17,7 @@ crate-type = ["cdylib"]
 #   cargo build --manifest-path engine/Cargo.toml --release --target wasm32-unknown-unknown \
 #     --config 'patch."https://github.com/jsonbro-labs/core".jsonbro-core.path="../core/crates/jsonbro-core"'
 # which also changes Cargo.lock: put that back afterwards.
-jsonbro-core = { git = "https://github.com/jsonbro-labs/core", rev = "f32fda27847fb17ba44aa191bd58cf2e08730dae" }
+jsonbro-core = { git = "https://github.com/jsonbro-labs/core", rev = "85cdf2b641bfbfd65088de7c5dcb19b5b0583650" }
 
 [profile.release]
 lto = true

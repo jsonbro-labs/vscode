@@ -2,8 +2,8 @@
 
 use crate::MAX_TEXT_UNITS;
 use jsonbro_core::{
-    minify, Change, CoreError, DiffOperation, FormattedDocument, JsString, LineKind, PathSegment,
-    Position, Repair, Resource, ResourceLimit, Value,
+    format, minify, Change, CoreError, DiffOperation, FormatOptions, FormattedDocument, JsString,
+    LineKind, NodeKind, PathSegment, Position, Repair, Resource, ResourceLimit, Scalar, Value,
 };
 use std::{collections::HashMap, fmt::Write};
 
@@ -38,9 +38,45 @@ impl Out {
         }
         self.push("]")
     }
-    fn value(&mut self, value: &Value) -> Result<(), CoreError> {
-        self.push(&minify(&value.to_document()?, MAX_TEXT_UNITS)?.to_utf8()?)
+    /// A side of a change: its value or, if JavaScript would round a number in it, the text
+    /// the panel shows for it, which is on one line only if it is short.
+    fn side(&mut self, side: &str, value: &Value) -> Result<(), CoreError> {
+        let document = value.to_document()?;
+        let compact = minify(&document, MAX_TEXT_UNITS)?;
+        if !has_long_number(value)? {
+            self.push(&format!(r#","{side}Value":"#))?;
+            return self.push(&compact.to_utf8()?);
+        }
+        self.push(&format!(r#","{side}Text":"#))?;
+        if compact.len() <= ONE_LINE {
+            return self.push(&compact.to_json());
+        }
+        drop(compact);
+        let options = FormatOptions {
+            max_output_units: MAX_TEXT_UNITS,
+            ..FormatOptions::default()
+        };
+        let text = format(&document, &options)?.into_text();
+        drop(document);
+        self.push(&text.to_json())
     }
+}
+
+/// The longest object or array the panel shows on one line. As in `diff.ts`.
+const ONE_LINE: usize = 80;
+
+fn has_long_number(value: &Value) -> Result<bool, CoreError> {
+    let mut open = vec![value.root()];
+    while let Some(part) = open.pop() {
+        if matches!(part.kind(), NodeKind::Scalar(Scalar::LongNumber(_))) {
+            return Ok(true);
+        }
+        let children = part.children();
+        open.try_reserve(children.len())
+            .map_err(|_| CoreError::Allocation)?;
+        open.extend(children.map(|(_, child)| child));
+    }
+    Ok(false)
 }
 
 /// What the panel's `Diagnostic[]` is made of: the different kinds, severities and messages
@@ -150,21 +186,20 @@ pub fn changes(operations: &[DiffOperation]) -> Result<String, CoreError> {
         })?;
         match &operation.change {
             Change::Added { value, anchor } => {
-                out.push(r#","type":"added","newValue":"#)?;
-                out.value(value)?;
+                out.push(r#","type":"added""#)?;
+                out.side("new", value)?;
                 if let Some(anchor) = anchor {
                     out.push(&format!(r#","arrayAnchor":{anchor}"#))?;
                 }
             }
             Change::Removed { old } => {
-                out.push(r#","type":"removed","oldValue":"#)?;
-                out.value(old)?;
+                out.push(r#","type":"removed""#)?;
+                out.side("old", old)?;
             }
             Change::Modified { old, new } => {
-                out.push(r#","type":"modified","oldValue":"#)?;
-                out.value(old)?;
-                out.push(r#","newValue":"#)?;
-                out.value(new)?;
+                out.push(r#","type":"modified""#)?;
+                out.side("old", old)?;
+                out.side("new", new)?;
             }
         }
         out.push("}")

@@ -358,6 +358,53 @@ describe('DiffView', () => {
             expect(removed.querySelector('.new-value')).toBeNull();
         });
 
+        it('shows and applies long numbers digit for digit', () => {
+            const id = '12345678901234567890';
+            const other = '12345678901234567891';
+            const list = (first: string) => `[${first},${Array(9).fill('1234567890').join()}]`;
+            setInputs(
+                `{"id":${id},"far":1,"short":[1],"long":[1],"plain":1.50}`,
+                `{"id":${other},"far":-1e400,"short":{"id":${id}},"long":{"list":${list(id)}},"plain":1.5}`
+            );
+            view.compare();
+
+            const shown = (row: HTMLElement, side: string) => row.querySelector(`.${side}-value`);
+            const [first, far, short, long] = items();
+            expect(items()).toHaveLength(4);
+            expect(shown(first, 'old')?.textContent).toBe(id);
+            expect(shown(first, 'new')?.textContent).toBe(other);
+            expect(shown(far, 'new')?.textContent).toBe('-1e400');
+            expect(shown(short, 'new')?.textContent).toBe(`{"id":${id}}`);
+
+            const summary = shown(long, 'new')?.querySelector<HTMLElement>('.expandable-value');
+            expect(summary?.textContent).toBe('{Object with 1 properties}');
+            summary?.click();
+            expect(shown(long, 'new')?.textContent).toContain(`"list": [\n    ${id},\n    1234567890,`);
+
+            click('.apply-diff-btn', first);
+            expect(el<HTMLTextAreaElement>('left-json').value).toContain(`"id": ${other},`);
+        });
+
+        it('cuts a very long number until it is clicked', () => {
+            const digits = '9'.repeat(1000);
+            setInputs('[1]', `[${digits}]`);
+            view.compare();
+            const value = document.querySelector<HTMLElement>('.new-value')!;
+            expect(value.textContent).toBe(`${'9'.repeat(57)}...`);
+            click('.expandable-value', value);
+            expect(value.textContent).toBe(digits);
+        });
+
+        it('expands a value to its text, whatever that looks like', () => {
+            const added = { html: '<b>bold</b><img src=x>', pad: 'p'.repeat(80) };
+            setInputs('{}', JSON.stringify({ added }));
+            view.compare();
+            click('.expandable-value');
+            const value = document.querySelector('.new-value')!;
+            expect(value.textContent).toBe(JSON.stringify(added, null, 2));
+            expect(value.querySelector('b, img')).toBeNull();
+        });
+
         it('starts every row pending', () => {
             for (const row of items()) {
                 expect(row.dataset.state).toBe('pending');

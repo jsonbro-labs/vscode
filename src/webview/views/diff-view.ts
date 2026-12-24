@@ -785,7 +785,7 @@ export class DiffView {
             delegate(output, 'click', '.expandable-value', element => {
                 const full = element.getAttribute('data-full');
                 if (full) {
-                    element.innerHTML = full;
+                    element.textContent = full;
                     element.classList.remove('expandable-value');
                     element.removeAttribute('data-full');
                     element.removeAttribute('data-tip');
