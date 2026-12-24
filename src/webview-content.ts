@@ -43,7 +43,7 @@ export class WebviewContentGenerator {
         // The editor tab takes its name from the panel rather than from this,
         // but the two should still agree: this is what a screen reader announces
         // for the document.
-        const title = 'JSON Bro';
+        const title = 'JSONBro';
 
         // No 'unsafe-inline': the markup below carries no style attributes, and
         // mode visibility is driven by data-mode on <body> instead.

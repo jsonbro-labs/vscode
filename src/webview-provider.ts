@@ -74,7 +74,7 @@ export class WebviewProvider {
         panel.webview.options = this.webviewOptions();
         // Restated rather than inherited: a panel restored from a window that
         // predates the rename would otherwise keep its old title forever.
-        panel.title = 'JSON Bro';
+        panel.title = 'JSONBro';
         this.existingPanels.set(mode, panel);
         this.attach(mode, panel);
         panel.webview.html = this.contentGenerator.getWebviewContent(panel.webview, mode);
@@ -338,7 +338,7 @@ export class WebviewProvider {
             // Both panels are the same product, and the mode is already named on
             // the tab strip inside the panel. Spelling it out here as well only
             // made the editor tab longer and harder to pick out.
-            'JSON Bro',
+            'JSONBro',
             vscode.ViewColumn.One,
             this.webviewOptions()
         );
